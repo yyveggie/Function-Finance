@@ -2,10 +2,13 @@ import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 
 import inspect
+from pathlib import Path
 from flashrank import Ranker, RerankRequest
 from typing import List, Callable
 
 top_k = 5
+# 模型缓存放在项目根目录的 .cache/flashrank 下（已被 git 忽略）
+FLASHRANK_CACHE_DIR = Path(__file__).resolve().parents[1] / ".cache" / "flashrank"
 
 class RerankerFunctions:
     def __init__(self, query, functions: List[Callable]):
@@ -17,8 +20,7 @@ class RerankerFunctions:
         return await self.rerank(self.query)
 
     async def rerank(self, query: str) -> List[Callable]:
-        cache_dir = "~/flashrank_models"  # 在家目录下创建一个文件夹
-        ranker = Ranker(model_name="rank-T5-flan", cache_dir=cache_dir)
+        ranker = Ranker(model_name="rank-T5-flan", cache_dir=str(FLASHRANK_CACHE_DIR))
 
         passages = []
         for i, func in enumerate(self.functions, start=1):

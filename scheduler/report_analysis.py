@@ -7,10 +7,10 @@ from scheduler.full_analysis_groups import macro_financial_analysis_group, meso_
 class Trend_Analysis:
     def __init__(self, query, macroeconomic_analysis, industry_analysis, stock_analysis, auto_full_analysis, user_knowledge) -> None:
         self.query = query
-        self.macroeconomic_analysis=macroeconomic_analysis, 
-        self.industry_analysis=industry_analysis, 
-        self.stock_analysis=stock_analysis,
-        self.auto_full_analysis=auto_full_analysis
+        self.macroeconomic_analysis = macroeconomic_analysis
+        self.industry_analysis = industry_analysis
+        self.stock_analysis = stock_analysis
+        self.auto_full_analysis = auto_full_analysis
         self.user_knowledge = user_knowledge
 
     def __call__(self):

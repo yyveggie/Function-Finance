@@ -66,7 +66,7 @@ class Eastmoney_Specific_Company_Post(Usable_IP):
 async def main():
     # 获取项目根目录
     project_root = rootutils.find_root(indicator=".project-root")
-    stocks_file_path = os.path.join(project_root, "stocks_cn.json")
+    stocks_file_path = os.path.join(project_root, "data", "reference", "stocks_cn.json")
 
     # 读取股票/关键词配置
     try:

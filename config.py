@@ -151,7 +151,7 @@ def ensure_nested_list(lst):
 
 
 def read_list(lst):
-    with open("./category_files/stock_list_url.json", "r", encoding="utf-8") as f:
+    with open("./data/category_files/stock_list_url.json", "r", encoding="utf-8") as f:
         return json.load(f)[lst]
 
 
@@ -263,61 +263,61 @@ if public_announcement_type == [''] or public_announcement_type == None or publi
     public_announcement_type = ['A股']
 try:
     announcement_type = read_index_dict('category', temp_config.get(
-        'announcement_type'), './category_files/announcement_type.json')
+        'announcement_type'), './data/category_files/announcement_type.json')
 except:
     announcement_type = read_index_dict(
-        'category', ['年报'], './category_files/announcement_type.json')
+        'category', ['年报'], './data/category_files/announcement_type.json')
 if announcement_type == [''] or announcement_type == None or announcement_type == [None] or announcement_type == [[None]]:
     announcement_type = read_index_dict(
-        'category', ['年报'], './category_files/announcement_type.json')
+        'category', ['年报'], './data/category_files/announcement_type.json')
 try:
     ranking_category = read_screen_dict(temp_config.get(
-        'stock_ranking_category'), './category_files/stock_ranking_category.json')
+        'stock_ranking_category'), './data/category_files/stock_ranking_category.json')
 except:
     ranking_category = read_screen_dict(
-        'Industry', './category_files/stock_ranking_category.json')
+        'Industry', './data/category_files/stock_ranking_category.json')
 if ranking_category == [''] or ranking_category == None or ranking_category == [None] or ranking_category == [[None]]:
     ranking_category = read_screen_dict(
-        'Industry', './category_files/stock_ranking_category.json')
+        'Industry', './data/category_files/stock_ranking_category.json')
 try:
     financial_category = read_screen_dict(temp_config.get(
-        'financial_category'), './category_files/ipos_upcoming_and_filings_category.json')
+        'financial_category'), './data/category_files/ipos_upcoming_and_filings_category.json')
 except:
     financial_category = read_screen_dict(
-        'Market Cap', './category_files/ipos_upcoming_and_filings_category.json')
+        'Market Cap', './data/category_files/ipos_upcoming_and_filings_category.json')
 if financial_category == [''] or financial_category == None or financial_category == [None] or financial_category == [[None]]:
     financial_category = read_screen_dict(
-        'Market Cap', './category_files/ipos_upcoming_and_filings_category.json')
+        'Market Cap', './data/category_files/ipos_upcoming_and_filings_category.json')
 try:
     sector = read_screen_dict(temp_config.get(
-        'sector'), './category_files/stock_sector.json')
+        'sector'), './data/category_files/stock_sector.json')
 except:
     sector = read_screen_dict(
-        'Financials', './category_files/stock_sector.json')
+        'Financials', './data/category_files/stock_sector.json')
 if sector == [''] or sector == None or sector == [None] or sector == [[None]]:
     sector = read_screen_dict(
-        'Financials', './category_files/stock_sector.json')
+        'Financials', './data/category_files/stock_sector.json')
 try:
     industry = read_screen_dict(temp_config.get(
-        'industry'), './category_files/stock_industry.json')
+        'industry'), './data/category_files/stock_industry.json')
 except:
     industry = read_screen_dict(
-        'Software - Infrastructure', './category_files/stock_industry.json')
+        'Software - Infrastructure', './data/category_files/stock_industry.json')
 if industry == [''] or industry == None or industry == [None] or industry == [[None]]:
     industry = read_screen_dict(
-        'Software - Infrastructure', './category_files/stock_industry.json')
+        'Software - Infrastructure', './data/category_files/stock_industry.json')
 try:
     list_name = read_screen_dict(temp_config.get(
-        'stock_list'), './category_files/stock_list.json')[0]
+        'stock_list'), './data/category_files/stock_list.json')[0]
 except:
     list_name = read_screen_dict(
-        'Biggest Companies By Market Cap', './category_files/stock_list.json')[0]
+        'Biggest Companies By Market Cap', './data/category_files/stock_list.json')[0]
 if list_name == [''] or list_name == None or list_name == [None] or list_name == [[None]]:
     list_name = read_screen_dict(
-        'Biggest Companies By Market Cap', './category_files/stock_list.json')[0]
+        'Biggest Companies By Market Cap', './data/category_files/stock_list.json')[0]
 try:
     stock_list = read_list(read_screen_dict(temp_config.get(
-        'stock_list'), './category_files/stock_list.json')[0])
+        'stock_list'), './data/category_files/stock_list.json')[0])
 except:
     stock_list = read_list('Biggest Companies By Market Cap')
 try:
@@ -328,27 +328,27 @@ if trade == [''] or trade == None or trade == [None] or trade == [[None]]:
     trade = ['金融业']
 try:
     fund_company = read_index_dict('secid', temp_config.get(
-        'fund_company'), './category_files/announcement_type.json')
+        'fund_company'), './data/category_files/announcement_type.json')
 except:
     fund_company = None
 try:
     column = [read_index_dict('column', temp_config.get(
-        'column'), './category_files/announcement_type.json')]
+        'column'), './data/category_files/announcement_type.json')]
 except:
     column = [read_index_dict(
-        'column', ['沪市'], './category_files/announcement_type.json')]
+        'column', ['沪市'], './data/category_files/announcement_type.json')]
 if column == [''] or column == None or column == [None] or column == [[None]]:
     column = [read_index_dict(
-        'column', ['沪市'], './category_files/announcement_type.json')]
+        'column', ['沪市'], './data/category_files/announcement_type.json')]
 try:
     plate = [read_index_dict('plate', temp_config.get(
-        'plate'), './category_files/announcement_type.json')]
+        'plate'), './data/category_files/announcement_type.json')]
 except:
     plate = [read_index_dict(
-        'plate', ['沪市'], './category_files/announcement_type.json')]
+        'plate', ['沪市'], './data/category_files/announcement_type.json')]
 if plate == [''] or plate == None or plate == [None] or plate == [[None]]:
     plate = [read_index_dict(
-        'plate', ['沪市'], './category_files/announcement_type.json')]
+        'plate', ['沪市'], './data/category_files/announcement_type.json')]
 try:
     cryptocurrency = temp_config.get('cryptocurrency')
 except:

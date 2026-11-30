@@ -64,11 +64,36 @@ Enter a username at the prompt to start a session.
 
 ## Project layout
 
-*   `app.py`: Entry point; agent graph and tool registration.
-*   `scheduler/`: Tool implementations and scheduling.
-*   `crawler/`: Scrapers and fetch helpers.
-*   `config.ini`: Local secrets (gitignored in normal setups).
-*   `data_connection/`: Data paths and glue scripts.
+```text
+FunctionFinance/
+├── app.py                 # Entry point: agent graph and tool registration
+├── config_loader.py       # Reads API keys and model names from config.ini
+├── config.py              # Query-parsing config shared by the crawlers
+├── config.ini             # Local secrets (gitignored)
+│
+├── scheduler/             # The agent's tools: forecast, data, reports, stock selection
+├── apis/                  # Data-function catalog (AkShare wrappers + interface.json metadata)
+├── crawler/               # Scrapers for news, posts, filings, quotes, ...
+├── crawler_classifier/    # Groups crawlers by data category
+├── web_search/            # Bing / Google / SearXNG search and page scraping
+├── proxy_pool/            # Proxy IPs for the crawlers
+├── fake_headers/          # Vendored random request-header generator
+├── data_connection/       # MongoDB access, data upload and export scripts
+│
+├── data/                  # Non-code data
+│   ├── category_files/    # Category and stock-list lookups used by config.py
+│   ├── reference/         # Stock lists, S&P 100, industry-chain spreadsheet
+│   ├── prompts/           # Chinese CrewAI prompt translations (cn.json)
+│   ├── stock_data/        # Price CSV snapshots
+│   └── news/              # News datasets
+├── research/              # Experiments not used by app.py
+│   ├── behavioral_value_indicators/
+│   ├── knowledge_graph/   # Industry-chain knowledge graph builder and output
+│   └── query_parse/
+└── scripts/               # One-off utility scripts
+```
+
+Local caches such as the flashrank models live in `.cache/`, which is gitignored.
 
 ## Disclaimer
 
@@ -145,11 +170,36 @@ python app.py
 
 ## 项目结构
 
-*   `app.py`: 入口；Agent 图与工具注册。
-*   `scheduler/`: 调度与各 Tool 实现。
-*   `crawler/`: 爬虫与抓取相关代码。
-*   `config.ini`: 本地配置（通常应被 git 忽略）。
-*   `data_connection/`: 数据路径与连接脚本。
+```text
+FunctionFinance/
+├── app.py                 # 入口：Agent 图与工具注册
+├── config_loader.py       # 从 config.ini 读取 API Key 和模型名
+├── config.py              # 爬虫共用的查询解析配置
+├── config.ini             # 本地密钥（已被 git 忽略）
+│
+├── scheduler/             # Agent 的各个工具：预测、数据获取、研报、选股
+├── apis/                  # 数据函数目录（AkShare 封装 + interface.json 元数据）
+├── crawler/               # 新闻、帖子、公告、行情等爬虫
+├── crawler_classifier/    # 按数据类别组织爬虫
+├── web_search/            # Bing / Google / SearXNG 搜索与网页抓取
+├── proxy_pool/            # 爬虫用代理 IP 池
+├── fake_headers/          # 内置的随机请求头生成库
+├── data_connection/       # MongoDB 访问、数据上传与导出脚本
+│
+├── data/                  # 非代码数据
+│   ├── category_files/    # config.py 使用的分类与股票列表
+│   ├── reference/         # 股票列表、标普 100、产业链图谱
+│   ├── prompts/           # CrewAI 中文提示词（cn.json）
+│   ├── stock_data/        # 行情 CSV 快照
+│   └── news/              # 新闻数据集
+├── research/              # 未被 app.py 使用的实验代码
+│   ├── behavioral_value_indicators/
+│   ├── knowledge_graph/   # 产业链知识图谱构建脚本与输出
+│   └── query_parse/
+└── scripts/               # 一次性工具脚本
+```
+
+flashrank 模型等本地缓存位于 `.cache/`（已被 git 忽略）。
 
 ## 注意事项
 

@@ -122,7 +122,7 @@ class CNBC_Specific_Keyword_News(Usable_IP):
 async def main():
     # 获取项目根目录
     project_root = rootutils.find_root(indicator=".project-root")
-    stocks_file_path = os.path.join(project_root, "stocks_en.json")
+    stocks_file_path = os.path.join(project_root, "data", "reference", "stocks_en.json")
 
     # 读取 stocks.json 文件
     try:

@@ -22,7 +22,7 @@ from crawler.news import yicaiSpecificKeywordNews
 from crawler.news import xueqiuSpecificKeywordNews
 
 def read_stock():
-    file_path = "s&p100.xlsx"
+    file_path = "data/reference/sp100.xlsx"
     df = pd.read_excel(file_path)
     column_names = df.columns.tolist()
     data = {}
