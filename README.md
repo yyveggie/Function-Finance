@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="FunctionFinance — Ei, an LLM-powered financial analysis agent" width="100%">
-</p>
+<h1 align="center">FunctionFinance (Ei)</h1>
 
 <p align="center">
   <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
@@ -98,7 +96,6 @@ FunctionFinance/
 ├── config_loader.py       # Reads API keys and model names from config.ini
 ├── config.py              # Query-parsing config shared by the crawlers
 ├── config.ini             # Local secrets (gitignored)
-├── assets/                # Logo and README banner
 │
 ├── scheduler/             # The agent's tools: forecast, data, reports, stock selection
 ├── apis/                  # Data-function catalog (AkShare wrappers + interface.json metadata)
