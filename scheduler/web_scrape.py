@@ -1,29 +1,39 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
-import requests
+import re
 import asyncio
-import os
 from loguru import logger
 from web_search import (
-    embedding_rag, 
-    google_search, 
     scrape_content,
     searxng_search
-    )
+    )  # google_search 未被使用（依赖冷门的 googlesearch 包）；embedding_rag 只在第 3 级检索时按需导入
 from textwrap import dedent
 from langchain.prompts import PromptTemplate
 from config_loader import SEARCH_LEVEL
 
+# 从用户问题中去掉"最新""新闻""有哪些"之类的词，只留下公司名/主题词，用于新闻检索
+_NEWS_FILLER = re.compile(
+    r"(你好|您好|最新的?|最近的?|今天的?|今日|有关|关于|相关的?|新闻|资讯|消息|动态|报道|有哪些|是什么|哪些|一下|帮我|请|查询?|看看|的"
+    r"|\blatest\b|\brecent\b|\bnews\b|\babout\b|\btoday\b|[?？!！,，。.、:：])",
+    re.I,
+)
+
+
+def _news_keyword(query: str) -> str:
+    keyword = re.sub(r"\s+", " ", _NEWS_FILLER.sub(" ", query)).strip()
+    return keyword or query
+
+
 class QueryProcessor:
+    """最新新闻检索。
+
+    原来用 Google Custom Search 和 Bing Search API：前者已不再向新项目开放（403），
+    后者已被微软下线（401），现在改为两个免 key 的新闻源：
+    - 东方财富个股/关键词新闻（akshare.stock_news_em）：中文财经新闻，适合 A 股、港股
+    - DuckDuckGo 新闻（ddgs）：补充海外和综合新闻，只取最近一个月
+    """
     def __init__(self):
-        self.BING_SEARCH_V7_ENDPOINT = "https://api.bing.microsoft.com/v7.0/search"
-        self.GOOGLE_SEARCH_ENDPOINT = "https://customsearch.googleapis.com/customsearch/v1"
-        self.BING_MKT = "en-US"
-        self.DEFAULT_SEARCH_ENGINE_TIMEOUT = 5
         self.REFERENCE_NUM = 10
-        self.subscription_key = os.getenv('BING_SEARCH_API_KEY')
-        self.google_search_api_key = os.getenv("GOOGLE_SEARCH_API_KEY")
-        self.GOOGLE_SEARCH_CX = os.getenv('GOOGLE_CSE_ID')
         self.summarize_template = dedent("""
             I am your assistant, dedicated to helping you fulfill user requests.
             
@@ -60,88 +70,53 @@ class QueryProcessor:
             """)
         self.prompt = PromptTemplate(input_variables=["today", "contexts_and_urls"], template=self.summarize_template)
 
-    async def search_with_bing(self, search_keywords: str):
-        """ Search with bing and return the contexts. """
-        result_list = []
-        params = {"q": search_keywords, "mkt": self.BING_MKT}
-        response = requests.get(
-            self.BING_SEARCH_V7_ENDPOINT,
-            headers={"Ocp-Apim-Subscription-Key": self.subscription_key},
-            params=params,
-            timeout=self.DEFAULT_SEARCH_ENGINE_TIMEOUT,
-        )
-        if not response.ok:
-            logger.error(f"{response.status_code} {response.text}")
-            return []
-        json_content = response.json()
-        try:
-            search_items = json_content["webPages"]["value"][:self.REFERENCE_NUM]
-        except KeyError:
-            logger.error(f"Error encountered: {json_content}")
-            return []
-        for item in search_items:
-            result_dict = {}
-            result_dict["context"] = item["snippet"]
-            result_dict["url"] = item["url"]
-            result_list.append(result_dict)
-        return result_list
+    def search_eastmoney_news(self, keyword: str):
+        """东方财富新闻（按公司名、股票代码或主题词检索），免 key。"""
+        import akshare as ak
+        df = ak.stock_news_em(symbol=keyword)
+        results = []
+        for _, row in df.head(self.REFERENCE_NUM).iterrows():
+            results.append({
+                "context": f"{row['新闻标题']}：{row['新闻内容']}（{row['发布时间']}，{row['文章来源']}）",
+                "url": row["新闻链接"],
+            })
+        return results
 
-    async def search_with_google(self, search_keywords: str):
-        """ Search with google and return the contexts. """
-        result_list = []
-        params = {
-            "key": self.google_search_api_key, 
-            "cx": self.GOOGLE_SEARCH_CX,
-            "q": search_keywords,
-            "num": self.REFERENCE_NUM,
-        }
-        response = requests.get(
-            self.GOOGLE_SEARCH_ENDPOINT,
-            params=params, 
-            timeout=self.DEFAULT_SEARCH_ENGINE_TIMEOUT
-        )
-        if not response.ok:
-            logger.error(f"{response.status_code} {response.text}")
-            return []
-        json_content = response.json()
-        try:
-            search_items = json_content["items"][:self.REFERENCE_NUM]
-        except KeyError:
-            logger.error(f"Error encountered: {json_content}")
-            return []
-        for item in search_items:
-            result_dict = {}
-            if "htmlSnippet" in item: 
-                html_snippet = item["htmlSnippet"]
-            else: 
-                html_snippet = ""
-            if "snippet" in item: 
-                snippet = item["snippet"]
-            else: 
-                snippet = ""
-            result_dict["context"] = html_snippet + " " + snippet
-            if "link" in item: 
-                result_dict["url"] = item["link"]
-            else: 
-                result_dict["url"] = ""
-            result_list.append(result_dict)
-        return result_list
+    def search_ddg_news(self, keyword: str):
+        """DuckDuckGo 新闻，只取最近一个月，免 key。"""
+        from ddgs import DDGS
+        region = "cn-zh" if re.search(r"[一-鿿]", keyword) else "wt-wt"
+        items = DDGS().news(keyword, region=region, timelimit="m", max_results=self.REFERENCE_NUM) or []
+        items = sorted(items, key=lambda x: x.get("date") or "", reverse=True)
+        return [
+            {"context": f"{x.get('title', '')}：{x.get('body', '')}（{(x.get('date') or '')[:10]}，{x.get('source', '')}）", "url": x.get("url", "")}
+            for x in items
+        ]
 
     async def __call__(self, search_keywords: str):
-        # Google 失败（抛异常或返回空结果，比如 key 未配置时的 4xx）时都改用 Bing
-        contexts_and_urls = []
-        try:
-            contexts_and_urls = await self.search_with_google(search_keywords)
-        except Exception as e:
-            logger.error(f"Google search failed: {e}")
-        if not contexts_and_urls:
+        keyword = _news_keyword(search_keywords)
+
+        async def safe(source_name, fn):
+            # 单个新闻源失败（网络、接口变化）不影响另一个
             try:
-                contexts_and_urls = await self.search_with_bing(search_keywords)
+                return await asyncio.to_thread(fn, keyword)
             except Exception as e:
-                logger.error(f"Bing search failed: {e}")
-                contexts_and_urls = []
+                logger.warning(f"{source_name} news search failed: {type(e).__name__}: {e}")
+                return []
+
+        eastmoney, ddg = await asyncio.gather(
+            safe("Eastmoney", self.search_eastmoney_news),
+            safe("DuckDuckGo", self.search_ddg_news),
+        )
+        # 东方财富在前（中文财经），再补充 DuckDuckGo；按链接去重
+        contexts_and_urls, seen = [], set()
+        for item in eastmoney + ddg:
+            if item["url"] and item["url"] not in seen:
+                seen.add(item["url"])
+                contexts_and_urls.append(item)
 
         if SEARCH_LEVEL == '3':
+            from web_search import embedding_rag  # 可选依赖 embedchain：只有第 3 级检索才需要
             contexts_and_urls = await embedding_rag.run(urls=[item['url'] for item in contexts_and_urls], query=search_keywords)
         elif SEARCH_LEVEL == '2':
             contexts_and_urls = await scrape_content.run(urls=[item['url'] for item in contexts_and_urls])

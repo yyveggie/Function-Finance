@@ -1,4 +1,5 @@
 import configparser
+import os
 
 def load_config():
     config = configparser.ConfigParser()
@@ -8,6 +9,10 @@ def load_config():
 config = load_config()
 
 OPENAI_API_KEY = config['OPENAI']['API_KEY']
+# 可选：OpenAI 兼容网关地址。导出为 OPENAI_BASE_URL 后，未显式传 base_url 的 OpenAI / LangChain 客户端都会走这个网关
+OPENAI_BASE_URL = config['OPENAI'].get('BASE_URL', '').strip()
+if OPENAI_BASE_URL:
+    os.environ.setdefault('OPENAI_BASE_URL', OPENAI_BASE_URL)
 GPT35 = config['OPENAI']['GPT35']
 GPT4 = config['OPENAI']['GPT4']
 GPT4O = config['OPENAI']['GPT4O']
@@ -47,3 +52,7 @@ TOPIC = config["SETTINGS"]['TOPIC']
 FREEIMAGE_API_KEY = config["UPLOAD"]['FREEIMAGE_API_KEY']
 
 SERPAPI_API_KEY = config["SERPAPI"]["API_KEY"]
+
+# 原来直接写在源码里的密钥（已移到 config.ini）；缺少对应段时为空字符串
+FINNHUB_API_KEY = config.get('FINNHUB', 'API_KEY', fallback='')
+OPENWEATHER_API_KEY = config.get('OPENWEATHER', 'API_KEY', fallback='')

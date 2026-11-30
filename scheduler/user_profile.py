@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from scheduler.llm import gateway_chat  # 统一走 config.ini 里配置的网关模型
 import os
 import time
 import json
@@ -165,7 +166,7 @@ def call_tool(state):
     for tool_call in last_message.additional_kwargs["tool_calls"]:
         action = ToolInvocation(
             tool=tool_call["function"]["name"],
-            tool_input=json.loads(tool_call["function"]["arguments"]),
+            tool_input=_normalize_tool_input(json.loads(tool_call["function"]["arguments"])),
             id=tool_call["id"],
         )
         response_dict = state["tool_executor"].invoke(
@@ -177,6 +178,41 @@ def call_tool(state):
     for i, memory in enumerate(new_memories, start=1):
         print(f"{i}. {memory}")
     return {"messages": messages, "memories": new_memories}
+
+_ACTION_SYNONYMS = {
+    "add": "Create", "create": "Create", "new": "Create", "insert": "Create", "save": "Create",
+    "update": "Update", "modify": "Update", "edit": "Update", "change": "Update", "replace": "Update",
+    "delete": "Delete", "remove": "Delete", "forget": "Delete",
+}
+
+def _match_enum(value, enum_cls):
+    """把模型给出的近似写法（大小写、单复数、包含关系）映射到枚举的标准值，匹配不上则原样返回交给校验。"""
+    if value is None:
+        return value
+    v = str(value).strip().lower()
+    for member in enum_cls:
+        mv = member.value.lower()
+        if v == mv or v.rstrip("s") == mv.rstrip("s"):
+            return member.value
+    for member in enum_cls:
+        mv = member.value.lower()
+        if v in mv or mv in v:
+            return member.value
+    return value
+
+def _normalize_tool_input(args):
+    # 模型（如 Gemini）常返回 "add" / "Risk tolerance" / "Investment preferences" 这类近似值，直接校验会失败
+    if not isinstance(args, dict):
+        return args
+    args = dict(args)
+    if "action" in args:
+        args["action"] = _ACTION_SYNONYMS.get(str(args["action"]).strip().lower(), _match_enum(args["action"], Action))
+    if "category" in args:
+        args["category"] = _match_enum(args["category"], CATEGORY_ENUM)
+    return args
+
+CATEGORY_ENUM = FinancialCategory
+
 
 class FinancialKnowledgeBase:
     def __init__(self):
@@ -199,20 +235,9 @@ class FinancialKnowledgeBase:
 
         tools = [convert_to_openai_function(t) for t in self.agent_tools]
 
-        self.sentinel_runnable = sentinel_prompt | ChatTogether(
-            # base_url=BASE_URL,
-            temperature=0,
-            model=TOGETHER_LLAMA3_8B,
-            api_key=TOGETHER_API_KEY, # type: ignore
-        )
+        self.sentinel_runnable = sentinel_prompt | gateway_chat(temperature=0)
         # Pre-initialize runnables with prompts
-        self.knowledge_master_runnable = knowledge_master_prompt | ChatTogether(
-            # base_url=BASE_URL,
-            temperature=0,
-            model=TOGETHER_LLAMA3_8B,
-            api_key=TOGETHER_API_KEY, # type: ignore
-            
-        ).bind_tools(
+        self.knowledge_master_runnable = knowledge_master_prompt | gateway_chat(temperature=0).bind_tools(
             tools)
 
     def load_knowledge_base(self) -> Dict[str, List[str]]:
@@ -253,12 +278,12 @@ class FinancialKnowledgeBase:
                     try:
                         action = ToolInvocation(
                             tool=tool_call["function"]["name"],
-                            tool_input=json.loads(tool_call["function"]["arguments"]),
+                            tool_input=_normalize_tool_input(json.loads(tool_call["function"]["arguments"])),
                             id=tool_call["id"],
                         )
                         response_dict = self.tool_executor.invoke(action)
-                    except Exception as e:
-                        print(f"Skipping invalid knowledge tool call: {type(e).__name__}: {e}")
+                    except Exception:
+                        # 模型偶尔给出无法识别的类别/参数：静默跳过这一条，不在对话中打印
                         continue
                     if isinstance(action.tool_input, dict):
                         new_memories.append(action.tool_input)

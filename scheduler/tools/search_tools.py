@@ -1,8 +1,4 @@
 from langchain_community.tools.tavily_search import TavilySearchResults
-from crewai_tools import (
-    ScrapeWebsiteTool,
-    ScrapeElementFromWebsiteTool
-)
 from langchain.tools import tool
 from brave import Brave
 import requests
@@ -11,9 +7,7 @@ import os
 
 Tavily_API_KEY = os.environ.get('TAVILY_API_KEY')
 search_tool = TavilySearchResults()
-
-scrape_website_tool = ScrapeWebsiteTool()
-scrape_element_from_website_tool = ScrapeElementFromWebsiteTool()
+# 原来这里还创建了 crewai_tools 的 ScrapeWebsiteTool / ScrapeElementFromWebsiteTool，但从未被使用，已移除
 
 BRAVE_API_KEY = os.getenv('BRAVE_API_KEY')
 brave = Brave(api_key=BRAVE_API_KEY)

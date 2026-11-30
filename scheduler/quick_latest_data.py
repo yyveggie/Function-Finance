@@ -1,12 +1,13 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 from phi.assistant.assistant import Assistant
-from phi.llm.anthropic.claude import Claude
+from phi.llm.openai import OpenAIChat
 from phi.tools.yfinance import YFinanceTools
-from config_loader import CLAUDE_API_KEY, CLAUDE_OPUS
+from config_loader import GPT4O, OPENAI_API_KEY
 
 assistant = Assistant(
-    llm=Claude(model=CLAUDE_OPUS, api_key=CLAUDE_API_KEY),
+    # 原为 Claude 3 Opus（已下线）；OpenAIChat 通过 OPENAI_BASE_URL 走网关上的统一模型
+    llm=OpenAIChat(model=GPT4O, api_key=OPENAI_API_KEY),
     tools=[YFinanceTools(
         stock_price=True, 
         analyst_recommendations=True, 

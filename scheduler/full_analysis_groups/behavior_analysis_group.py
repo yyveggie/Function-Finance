@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from scheduler.llm import gateway_chat  # 统一走 config.ini 里配置的网关模型
 from langchain_anthropic import ChatAnthropic
 from langchain_groq import ChatGroq
 from langchain_together import Together
@@ -24,50 +25,19 @@ from config_loader import (
     TOGETHER_LLAMA3_8B
 )
 
-llm = ChatAnthropic(
-    model_name=CLAUDE_HAIKU,
-    api_key=CLAUDE_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm = gateway_chat(temperature=0.5)
 
-llm_1 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_1 = gateway_chat(temperature=0.5)
 
-llm_2 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_2 = gateway_chat(temperature=0.5)
 
-llm_3 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_3 = gateway_chat(temperature=0.5)
 
-llm_4 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_4 = gateway_chat(temperature=0.5)
 
-llm_5 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_5 = gateway_chat(temperature=0.5)
 
-llm_6 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_6 = gateway_chat(temperature=0.5)
 
 
 class FinancialAgents:

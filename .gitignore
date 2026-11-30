@@ -30,3 +30,6 @@ data_connection/knowledge_base.json
 # Local caches (flashrank models, matplotlib)
 .cache/
 .mplconfig/
+
+# Generated reports and saved query data
+output/

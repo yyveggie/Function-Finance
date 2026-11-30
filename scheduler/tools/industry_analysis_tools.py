@@ -14,7 +14,7 @@ def get_industry_analysis(industry: str):
         
     For examples: 'energy'
     '''
-    from config_loader import CLAUDE_OPUS, ZEN_API_KEY, BASE_URL
+    from config_loader import GPT4O, ZEN_API_KEY, BASE_URL
     import json
     import ast
     import requests
@@ -27,7 +27,7 @@ def get_industry_analysis(industry: str):
     llm = ChatOpenAI(
         base_url=BASE_URL,
         temperature=0.7,
-        model=CLAUDE_OPUS,
+        model=GPT4O,
         api_key=ZEN_API_KEY,  # BASE_URL 是 ZEN 代理，需配 ZEN 的 key（不要把 Anthropic key 发给代理）  # type: ignore
         streaming=True,
     )

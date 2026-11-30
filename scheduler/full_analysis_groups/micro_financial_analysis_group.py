@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from scheduler.llm import gateway_chat  # 统一走 config.ini 里配置的网关模型
 from langchain_anthropic import ChatAnthropic
 from langchain_groq import ChatGroq
 from langchain_together import Together
@@ -31,11 +32,7 @@ from config_loader import (
 )
 
 
-llm = ChatAnthropic(
-    model_name=CLAUDE_OPUS,
-    api_key=CLAUDE_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm = gateway_chat(temperature=0.5)
 
 llm_1 = ChatOpenAI(
     model=GPT4O,
@@ -55,26 +52,11 @@ llm_3 = ChatOpenAI(
     temperature=0.5,
 )
 
-llm_4 = Together(
-    model=TOGETHER_LLAMA3_70B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_4 = gateway_chat(temperature=0.5)
 
-llm_5 = Together(
-    model=TOGETHER_LLAMA3_70B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_5 = gateway_chat(temperature=0.5)
 
-llm_6 = Together(
-    model=TOGETHER_LLAMA3_70B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_6 = gateway_chat(temperature=0.5)
 
 class FinancialAgents:
     def company_stock_news_analysis_agent(self):

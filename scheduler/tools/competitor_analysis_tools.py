@@ -14,7 +14,7 @@ def get_competitor_analysis(main_ticker: str, comp_ticker: str, years: int):
         
     For examples: 'AAPL', 'BABA', 2
     '''
-    from config_loader import CLAUDE_OPUS, ZEN_API_KEY, BASE_URL
+    from config_loader import GPT4O, ZEN_API_KEY, BASE_URL
     from langchain_openai import ChatOpenAI
     from langchain_core.messages import HumanMessage, SystemMessage
     from datetime import datetime
@@ -24,7 +24,7 @@ def get_competitor_analysis(main_ticker: str, comp_ticker: str, years: int):
     llm = ChatOpenAI(
         base_url=BASE_URL,
         temperature=0.7,
-        model=CLAUDE_OPUS,
+        model=GPT4O,
         api_key=ZEN_API_KEY,  # BASE_URL 是 ZEN 代理，需配 ZEN 的 key（不要把 Anthropic key 发给代理）  # type: ignore
     )
     

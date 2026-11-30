@@ -37,7 +37,7 @@ class Consensus:
                 """),
                 "user_prompt": """
                 Use technical analysis theories to analysis the chart, such as:
-                Overall Trend, Support and Resistance Levels, Price Patterns, Indicators curves
+                Overall Trend, Support and Resistance Levels, Price Patterns, Indicators curves (only those actually visible on the chart; never guess indicator values)
                 """,
                 "model": technical_model,
             }

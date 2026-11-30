@@ -1,6 +1,7 @@
 import json
 import requests
 from io import BytesIO, StringIO
+from pathlib import Path
 from datetime import date
 import pandas as pd
 import numpy as np
@@ -20,6 +21,30 @@ class CustomJSONEncoder(json.JSONEncoder):
             return None
         else:
             return super().default(obj)
+
+
+LOCAL_DATA_DIR = Path(__file__).resolve().parents[1] / "output" / "data"
+
+
+def save_to_local(data, file_name):
+    """把完整查询结果保存到项目的 output/data/ 目录，返回文件路径。
+
+    替代原来的 upload_to_file_io：不再把用户的查询数据上传到公共文件分享站 file.io
+    （其接口也已变化，上传会直接报 JSONDecodeError）。
+    """
+    LOCAL_DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if isinstance(data, (dict, list)):
+        file_name = file_name if file_name.endswith('.json') else file_name + '.json'
+        content = json.dumps(data, cls=CustomJSONEncoder, ensure_ascii=False, indent=2)
+    elif isinstance(data, bytes):
+        content = data.decode('utf-8', errors='replace')
+    elif isinstance(data, str):
+        content = data
+    else:
+        raise ValueError("Data must be of type 'bytes', 'str', 'dict' or 'list'")
+    path = LOCAL_DATA_DIR / file_name
+    path.write_text(content, encoding='utf-8')
+    return str(path)
 
 
 def upload_to_file_io(data, file_name):

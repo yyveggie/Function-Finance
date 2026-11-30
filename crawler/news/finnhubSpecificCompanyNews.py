@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from config_loader import FINNHUB_API_KEY  # 密钥在 config.ini [FINNHUB]
 '''
 从 Finhub API 下载指定公司在某个时间段内（默认当前日期）的新闻。
 新闻来源有: Yahoo Finance, Reuters, SeekingAlpha, PennyStocks, MarketWatch, TipRanks
@@ -22,7 +23,7 @@ class Finnhub_Specific_Company_News(Usable_IP):
     def __init__(self, ticker, args={}):
         super().__init__(args)
         self.ticker = ticker
-        self.finnhub_client = finnhub.Client(api_key="***REMOVED***")
+        self.finnhub_client = finnhub.Client(api_key=FINNHUB_API_KEY)
         # self.start_date = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
         # self.end_date = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
         self.start_date = '2024-05-01'

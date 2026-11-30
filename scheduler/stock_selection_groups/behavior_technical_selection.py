@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from scheduler.llm import gateway_chat  # 统一走 config.ini 里配置的网关模型
 from langchain_anthropic import ChatAnthropic
 from langchain_groq import ChatGroq
 from langchain_together import Together
@@ -8,7 +9,6 @@ from textwrap import dedent
 from scheduler.prompt_tips import self_improve, explain_why
 from scheduler.callback import print_agent_output
 from crewai import Agent, Task, Crew, Process
-from crewai_tools import FileReadTool
 from scheduler.tools import vision_tools
 from pydantic import BaseModel, Field
 from config_loader import (
@@ -25,50 +25,19 @@ import time
 import os
 import datetime
 
-haiku = ChatAnthropic(
-    model_name=CLAUDE_HAIKU,
-    api_key=CLAUDE_API_KEY, # type: ignore
-    temperature=0.5,
-)
+haiku = gateway_chat(temperature=0.5)
 
-llm_1 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_1 = gateway_chat(temperature=0.5)
 
-llm_2 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_2 = gateway_chat(temperature=0.5)
 
-llm_3 = ChatGroq(
-    model=GROQ_MIXTRAL_8x7B,
-    api_key=GROQ_API_KEY, # type: ignore
-    temperature=0.5,
-)
+llm_3 = gateway_chat(temperature=0.5)
 
-llm_4 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_4 = gateway_chat(temperature=0.5)
 
-llm_5 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_5 = gateway_chat(temperature=0.5)
 
-llm_6 = Together(
-    model=TOGETHER_LLAMA3_8B,
-    temperature=0.5,
-    max_tokens=4096,
-    together_api_key=TOGETHER_API_KEY # type: ignore
-)
+llm_6 = gateway_chat(temperature=0.5)
 
 gpt4o = ChatOpenAI(
     model=GPT4O,
@@ -89,6 +58,7 @@ def _analysis_tools(stock):
     tools = vision_tools.tools()
     results_file = f"./{stock}_results.json"
     if os.path.exists(results_file):
+        from crewai_tools import FileReadTool  # 可选依赖：只有存在指标文件时才需要安装 crewai-tools
         tools = [FileReadTool(results_file)] + tools
     return tools
 

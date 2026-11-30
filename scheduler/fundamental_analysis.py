@@ -6,9 +6,11 @@ from config_loader import (
     BASE_URL,
     GPT4O,
     ZEN_API_KEY,
+    OPENAI_API_KEY,
     TOPIC
 )
 from anthropic import Anthropic, AsyncAnthropic
+from openai import AsyncOpenAI
 from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from rich.panel import Panel
@@ -51,7 +53,8 @@ class TaskOrchestrator:
         self.console = Console()
         # 异步客户端在每次运行时新建：每次 run 都在新的事件循环里执行，
         # 复用模块级客户端会在第二次调用时报 "Event loop is closed"
-        self.client = instructor.from_anthropic(AsyncAnthropic(api_key=CLAUDE_API_KEY))
+        # 原来用 Claude 3 Opus（已下线），改为通过网关调用 config.ini 中的统一模型
+        self.client = instructor.from_openai(AsyncOpenAI(api_key=OPENAI_API_KEY))
         self.refine_llm = ChatOpenAI(
             base_url=BASE_URL,
             temperature=0.5,
@@ -79,7 +82,7 @@ class TaskOrchestrator:
             previous_results) if previous_results else "None"
 
         opus_response = await self.client.chat.completions.create(
-            model=CLAUDE_OPUS,
+            model=GPT4O,
             max_tokens=300,
             response_model=OrchestratorOutput,
             messages=[

@@ -1,21 +1,33 @@
-import rootutils
-rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
-from config_loader import BASE_URL, GPT4O, GPT35, OPENAI_API_KEY, ZEN_API_KEY
-from scheduler import data_acquisition, report_analysis, stock_selection, trend_forecast
-from scheduler.user_profile import FinancialKnowledgeBase
-from scheduler.user_behavior import BehaviorKnowledgeBase
-from langchain_core.callbacks import CallbackManagerForToolRun
-from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage, FunctionMessage, AIMessage
-from langchain_core.utils.function_calling import convert_to_openai_function
-from langchain_core.pydantic_v1 import BaseModel, Field
-from langchain_core.tools import BaseTool
-from langchain_core.prompts import PromptTemplate
-from langgraph.graph import StateGraph, END
-from langgraph.prebuilt import ToolExecutor, ToolInvocation
-from langchain_openai import OpenAIEmbeddings, ChatOpenAI
-from langchain_community.docstore.in_memory import InMemoryDocstore
-from langchain_community.vectorstores.faiss import FAISS
-from langchain.memory import VectorStoreRetrieverMemory
+import warnings
+
+# 第三方库（crewai 0.36 / pkg_resources / pydantic 2）在导入时会打印大量与功能无关的弃用提示；
+# 而且 crewai 依赖的 mem0 会在导入时全局重新打开 DeprecationWarning，所以导入放在 catch_warnings 里：
+# 块结束时恢复原来的过滤规则（连同 mem0 的全局改动一起撤销）。
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    try:
+        import mem0  # noqa: F401  先导入它（让它的全局改动先发生），再重新屏蔽
+    except ImportError:
+        pass
+    warnings.simplefilter("ignore")
+    import rootutils
+    rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+    from config_loader import BASE_URL, GPT4O, GPT35, OPENAI_API_KEY, ZEN_API_KEY, OPENAI_EMBEDDING
+    from scheduler import data_acquisition, report_analysis, stock_selection, trend_forecast
+    from scheduler.user_profile import FinancialKnowledgeBase
+    from scheduler.user_behavior import BehaviorKnowledgeBase
+    from langchain_core.callbacks import CallbackManagerForToolRun
+    from langchain_core.messages import HumanMessage, SystemMessage, BaseMessage, FunctionMessage, AIMessage
+    from langchain_core.utils.function_calling import convert_to_openai_function
+    from langchain_core.pydantic_v1 import BaseModel, Field
+    from langchain_core.tools import BaseTool
+    from langchain_core.prompts import PromptTemplate
+    from langgraph.graph import StateGraph, END
+    from langgraph.prebuilt import ToolExecutor, ToolInvocation
+    from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+    from langchain_community.docstore.in_memory import InMemoryDocstore
+    from langchain_community.vectorstores.faiss import FAISS
+    from langchain.memory import VectorStoreRetrieverMemory
 from typing import Optional, Union, List, Dict, Type, TypedDict, Annotated, Sequence
 from pathlib import Path
 from textwrap import dedent
@@ -25,14 +37,29 @@ import json
 import operator
 import time
 import faiss
+import logging
+
+# 运行期间同样屏蔽这类弃用提示（例如每次对话都出现的 langchain-openai 嵌入接口的
+# PydanticDeprecatedSince20: The `dict` method is deprecated）
+warnings.filterwarnings("ignore", category=DeprecationWarning)
+warnings.filterwarnings("ignore", message="pkg_resources is deprecated")
+
+# 每次请求的 "INFO:httpx: HTTP Request ..." 日志、CrewAI 回调里无害的 StdOutCallbackHandler 告警，同样不在对话中显示
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("langchain_core.callbacks.manager").setLevel(logging.ERROR)
 
 main_llm = ChatOpenAI(temperature=0.5, model=GPT4O, api_key=OPENAI_API_KEY) # type: ignore
 
-# 记忆嵌入
-embedding_size = 1536
+# 记忆嵌入：使用 config.ini [EMBEDDING] 配置的模型（经网关），维度需与 FAISS 索引一致
+embedding_size = 1024
 index = faiss.IndexFlatL2(embedding_size)
-# embedding_fn = OpenAIEmbeddings(base_url=BASE_URL, api_key=ZEN_API_KEY).embed_query # type: ignore
-embedding_fn = OpenAIEmbeddings(api_key=OPENAI_API_KEY).embed_query 
+# 直接传 Embeddings 对象（传 embed_query 函数会触发 FAISS 的弃用告警）
+embedding_fn = OpenAIEmbeddings(
+    model=OPENAI_EMBEDDING,
+    api_key=OPENAI_API_KEY,  # type: ignore
+    dimensions=embedding_size,
+    check_embedding_ctx_length=False,  # 非 OpenAI 嵌入模型不能用 tiktoken 预切分（否则发送的是 token id 而不是文本）
+)
 vectorstore = FAISS(embedding_fn, index, InMemoryDocstore({}), {})
 retriever = vectorstore.as_retriever(search_kwargs=dict(k=3))
 memory = VectorStoreRetrieverMemory(retriever=retriever)
@@ -131,23 +158,20 @@ class Report_Analysis(BaseTool):
 tools = [Trend_Forecast(), Report_Analysis(), Data_Acquisition(), Stock_Selection()]
 tool_executor = ToolExecutor(tools=tools)
 
-functions = [convert_to_openai_function(t) for t in tools]
-model = main_llm.bind_functions(functions)
+# 使用 tools 形式的函数调用（旧的 functions 参数在 Gemini 等模型上会以 tool_calls 返回，导致工具永远不被执行）
+model = main_llm.bind_tools(tools)
+TOOL_NAMES = {t.name for t in tools}
 
 class AgentState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], operator.add]
     session_id: str
 
 def should_continue(state):
-    messages = state["messages"]
-    last_message = messages[-1]
-    function_call = last_message.additional_kwargs.get("function_call")
-    if not function_call:
-        return "end"
-    elif function_call["name"] in ["data_acquisition", "trend_forecast", "report_analysis", "stock_selection"]:
+    last_message = state["messages"][-1]
+    tool_calls = getattr(last_message, "tool_calls", None) or []
+    if any(call["name"] in TOOL_NAMES for call in tool_calls):
         return "continue"
-    else:
-        return "end"
+    return "end"
 
 def call_model(state):
     messages = state["messages"]
@@ -160,20 +184,21 @@ def call_model(state):
     return {"messages": [response]}
 
 def call_tool(state):
-    messages = state["messages"]
-    last_message = messages[-1]
-    action = ToolInvocation(
-        tool=last_message.additional_kwargs["function_call"]["name"],
-        tool_input=json.loads(
-            last_message.additional_kwargs["function_call"]["arguments"]
-        ),
-    )
-    try:
-        response = tool_executor.invoke(action)
-    except Exception as e:
-        # 工具失败（网络、爬虫、API 报错等）时把错误交给模型说明，而不是让整个 CLI 退出
-        response = f"The {action.tool} tool failed: {type(e).__name__}: {e}"
-    function_message = FunctionMessage(content=str(response), name=action.tool)
+    last_message = state["messages"][-1]
+    # 模型可能一次发起多个工具调用（例如同时查新闻和行情），逐个执行后合并结果
+    results, names = [], []
+    for call in last_message.tool_calls:
+        if call["name"] not in TOOL_NAMES:
+            continue
+        action = ToolInvocation(tool=call["name"], tool_input=call["args"])
+        try:
+            response = tool_executor.invoke(action)
+        except Exception as e:
+            # 工具失败（网络、爬虫、API 报错等）时把错误交给模型说明，而不是让整个 CLI 退出
+            response = f"The {action.tool} tool failed: {type(e).__name__}: {e}"
+        names.append(action.tool)
+        results.append(f"[{action.tool}] {response}")
+    function_message = FunctionMessage(content="\n\n".join(results), name="+".join(names))
     return {"messages": [function_message]}
 
 workflow = StateGraph(AgentState)
@@ -285,12 +310,20 @@ async def main_loop():
     time.sleep(0.5)
     print(f"Hi {user_id}! I'm Ei🙂, what can I help you?\n")
     while True:
-        user_input = input("You: ")
+        try:
+            user_input = input("You: ")
+        except EOFError:  # Ctrl-D 或输入流结束
+            user_input = "\\exit"
         if user_input.lower() == "\\exit" or user_input == "\\结束":
             print(f"Goodbye👋 {user_id}, looking forward to our next meeting!🥳")
             break
         asyncio.create_task(run_process_user_input(user_id, user_input))
-        state, response = await run_handle_conversation(user_input, state)
+        try:
+            state, response = await run_handle_conversation(user_input, state)
+        except Exception as e:
+            # 模型 / 网络错误时提示并继续对话，而不是让整个程序退出
+            state["messages"] = state["messages"][:1]
+            response = f"⚠️ 调用模型失败：{type(e).__name__}: {e}"
         print()
         print("Ei: ", response)
         print("-------------------------------------")

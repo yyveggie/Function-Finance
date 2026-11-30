@@ -206,59 +206,63 @@ class StockAnalyzer:
         page.goto(f"https://stockanalysis.com/stocks/{stock_code}/chart/")
         page.wait_for_timeout(1000)
 
-        # 尝试通过文本 '6M' 定位元素
-        six_month_selector_text = "text=6M"
-        six_month_selector_fallback = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-footer.full-screen-hide > cq-show-range > div:nth-child(5)"
+        # 网站改版后部分选择器会失效：交互步骤失败时直接截取当前图表（默认已显示约半年的 K 线和成交量），而不是让整个预测报错
         try:
-            page.wait_for_selector(six_month_selector_text, timeout=5000)
-            page.click(six_month_selector_text)
-        except:
-            page.wait_for_selector(six_month_selector_fallback, timeout=10000)
-            page.click(six_month_selector_fallback)
-        page.wait_for_timeout(1000)
-
-        for i in selected_indicators:
-            # 等待 'Studies' 按钮出现并点击
-            studies_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser > span"
-            page.wait_for_selector(studies_selector, timeout=10000)
-            page.click(studies_selector)
+            # 尝试通过文本 '6M' 定位元素
+            six_month_selector_text = "text=6M"
+            six_month_selector_fallback = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-footer.full-screen-hide > cq-show-range > div:nth-child(5)"
+            try:
+                page.wait_for_selector(six_month_selector_text, timeout=5000)
+                page.click(six_month_selector_text)
+            except:
+                page.wait_for_selector(six_month_selector_fallback, timeout=10000)
+                page.click(six_month_selector_fallback)
             page.wait_for_timeout(1000)
 
-            # 等待 'Study Library' 按钮出现并点击
-            study_library_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser.stxMenuActive > cq-menu-dropdown > cq-study-menu-manager > cq-study-browser > div > div.ciq-sb-categories > cq-scroll > cq-item:nth-child(5)"
-            page.wait_for_selector(study_library_selector, timeout=10000)
-            page.click(study_library_selector)
-
-            if i.lower() == 'moving average':
-                # 在搜索框输入'moving average'
-                page.fill("input[type='search']", "moving average")
-                # 向下滚动以确保 'Moving Average' 在视图中
-                page.evaluate("window.scrollBy(0, 100)")
-                # 等待 'Moving Average' 按钮出现并点击
-                moving_average_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser.stxMenuActive > cq-menu-dropdown > cq-study-menu-manager > cq-study-browser > div > div.ciq-sb-studies > div:nth-child(1) > cq-scroll > cq-studies > cq-studies-content > cq-item:nth-child(61) > span"
-                page.wait_for_selector(moving_average_selector, timeout=10000)
-                page.click(moving_average_selector)
-                page.wait_for_timeout(1000)
-                # 等待 'Done' 按钮出现并点击
-                done_selector = "body > div.cq-dialogs > cq-dialog > cq-study-dialog > div > div"
-                page.wait_for_selector(done_selector, timeout=10000)
-                page.click(done_selector)
-
-            else:
-                # 在搜索框输入指标名称
-                page.fill("input[type='search']", f"{i}")
-                # 等待指标按钮出现并点击
-                indicator_selector = f"text={i}"
-                page.wait_for_selector(indicator_selector, timeout=10000)
-                page.click(indicator_selector)
+            for i in selected_indicators:
+                # 等待 'Studies' 按钮出现并点击
+                studies_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser > span"
+                page.wait_for_selector(studies_selector, timeout=10000)
+                page.click(studies_selector)
                 page.wait_for_timeout(1000)
 
-        # 等待 'Full Screen' 按钮出现并点击
-        full_screen_selector = "text=Full Screen"
-        page.wait_for_selector(full_screen_selector, timeout=10000)
-        page.click(full_screen_selector)
-        # 等待3秒使图表完全加载
-        page.wait_for_timeout(3000)
+                # 等待 'Study Library' 按钮出现并点击
+                study_library_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser.stxMenuActive > cq-menu-dropdown > cq-study-menu-manager > cq-study-browser > div > div.ciq-sb-categories > cq-scroll > cq-item:nth-child(5)"
+                page.wait_for_selector(study_library_selector, timeout=10000)
+                page.click(study_library_selector)
+
+                if i.lower() == 'moving average':
+                    # 在搜索框输入'moving average'
+                    page.fill("input[type='search']", "moving average")
+                    # 向下滚动以确保 'Moving Average' 在视图中
+                    page.evaluate("window.scrollBy(0, 100)")
+                    # 等待 'Moving Average' 按钮出现并点击
+                    moving_average_selector = r"#main > div.relative.mt-0\.5.border.border-default > div > cq-context > div.ciq-nav.full-screen-hide > div.ciq-menu-section > div.ciq-dropdowns > cq-menu.ciq-menu.ciq-studies.ciq-study-browser.stxMenuActive > cq-menu-dropdown > cq-study-menu-manager > cq-study-browser > div > div.ciq-sb-studies > div:nth-child(1) > cq-scroll > cq-studies > cq-studies-content > cq-item:nth-child(61) > span"
+                    page.wait_for_selector(moving_average_selector, timeout=10000)
+                    page.click(moving_average_selector)
+                    page.wait_for_timeout(1000)
+                    # 等待 'Done' 按钮出现并点击
+                    done_selector = "body > div.cq-dialogs > cq-dialog > cq-study-dialog > div > div"
+                    page.wait_for_selector(done_selector, timeout=10000)
+                    page.click(done_selector)
+
+                else:
+                    # 在搜索框输入指标名称
+                    page.fill("input[type='search']", f"{i}")
+                    # 等待指标按钮出现并点击
+                    indicator_selector = f"text={i}"
+                    page.wait_for_selector(indicator_selector, timeout=10000)
+                    page.click(indicator_selector)
+                    page.wait_for_timeout(1000)
+
+            # 等待 'Full Screen' 按钮出现并点击
+            full_screen_selector = "text=Full Screen"
+            page.wait_for_selector(full_screen_selector, timeout=10000)
+            page.click(full_screen_selector)
+            # 等待3秒使图表完全加载
+            page.wait_for_timeout(3000)
+        except Exception as e:
+            print(f"[chart] 图表交互步骤失败，直接截取当前图表: {type(e).__name__}")
         # 截图并保存
         page.screenshot(path=path, full_page=True)
 
@@ -347,7 +351,7 @@ class StockAnalyzer:
                 Please pay attention to the following points in your analysis:
                 1. **Overall Trend** - Determine if the price is in an uptrend, downtrend, or consolidating state based on whether higher highs and higher lows (uptrend) or lower highs and lower lows (downtrend) are occurring.
                 2. **Support and Resistance Levels** - Identify key price levels where the price has previously encountered resistance or struggled to break through. These are potential decision-making areas for future price movements.
-                3. **Indicators** - Using the provided indicators: {selected_indicators}, observe the indicator curves on the chart and explain the significance of each indicator's trend to supplement the price action analysis.
+                3. **Indicators** - Using the provided indicators: {selected_indicators}, observe the indicator curves on the chart and explain the significance of each indicator's trend to supplement the price action analysis. If an indicator is not visible on the chart, say so instead of guessing its values.
                 4. **Price Patterns** - Analyze whether there are any recognizable bullish or bearish price patterns on the chart, such as head and shoulders, triangles, wedges, flags, double tops/bottoms, etc.
                 Today is {datetime.date.today()}.
                 

@@ -6,9 +6,26 @@ import cohere
 import asyncio
 import instructor
 from importlib import util
+import collections
+import datetime
 from openai import OpenAI, AsyncOpenAI
 from actionweaver.llms import wrap
+from actionweaver.utils.tokens import TokenUsageTracker, TokenUsageTrackerException
 from textwrap import dedent
+
+
+def _track_usage(self, usage):
+    # actionweaver 0.0.32 用 Counter(usage) 统计用量：会把 (字段, 值) 元组当成键，
+    # 遇到新版 API 返回的嵌套字段 completion_tokens_details 时直接抛 TypeError: unhashable type。
+    # 这里只累计顶层的整数 token 字段。
+    data = usage.model_dump() if hasattr(usage, "model_dump") else dict(usage or {})
+    self.tracker = self.tracker + collections.Counter({k: v for k, v in data.items() if isinstance(v, int)})
+    if self.budget is not None and self.tracker["total_tokens"] > self.budget:
+        raise TokenUsageTrackerException(f"Token budget exceeded. Budget: {self.budget}, Usage: {dict(self.tracker)}")
+    return self.tracker
+
+
+TokenUsageTracker.track_usage = _track_usage
 from scheduler import (
     keyword_match, 
     semantic_match,
@@ -55,9 +72,11 @@ class DataDownloadr:
             {
                 "role": "system",
                 "content": dedent(
-                    "Your task is to make function calls based on the user's query,"
-                    "Don't ask the user for a parameter." 
-                    "If you don't know which parameter value to choose, choose the one with the highest confidence, or use the default value."
+                    "Your task is to make function calls based on the user's query. "
+                    "Don't ask the user for a parameter. "
+                    "If you don't know which parameter value to choose, choose the one with the highest confidence, or use the default value. "
+                    # 不给出当前日期时，"最近一个月"之类的相对时间会按模型自以为的年份去取数（曾取到 2024 年的数据）
+                    f"Today is {datetime.date.today():%Y-%m-%d}; resolve relative dates such as 'last month' or '最近一个月' against today."
             )
             },
             {

@@ -6,13 +6,13 @@ import time
 import os
 import serpapi
 from openai import OpenAI
-from config_loader import OPENAI_API_KEY, GPT4O, SERPAPI_API_KEY
+from config_loader import OPENAI_API_KEY, GPT4O, SERPAPI_API_KEY, OPENWEATHER_API_KEY
 
 openai_key = OPENAI_API_KEY
 client = OpenAI(api_key=openai_key)
 
 # Function to get weather information
-def get_weather(city, wapi_key="***REMOVED***"):
+def get_weather(city, wapi_key=OPENWEATHER_API_KEY):
     url = f"https://api.openweathermap.org/data/2.5/weather?q={city}&appid={wapi_key}&units=metric"
     try:
         response = requests.get(url)

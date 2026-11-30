@@ -82,13 +82,12 @@ FunctionFinance/
 │
 ├── data/                  # Non-code data
 │   ├── category_files/    # Category and stock-list lookups used by config.py
-│   ├── reference/         # Stock lists, S&P 100, industry-chain spreadsheet
+│   ├── reference/         # Stock lists, S&P 100
 │   ├── prompts/           # Chinese CrewAI prompt translations (cn.json)
 │   ├── stock_data/        # Price CSV snapshots
 │   └── news/              # News datasets
 ├── research/              # Experiments not used by app.py
 │   ├── behavioral_value_indicators/
-│   ├── knowledge_graph/   # Industry-chain knowledge graph builder and output
 │   └── query_parse/
 └── scripts/               # One-off utility scripts
 ```
@@ -188,13 +187,12 @@ FunctionFinance/
 │
 ├── data/                  # 非代码数据
 │   ├── category_files/    # config.py 使用的分类与股票列表
-│   ├── reference/         # 股票列表、标普 100、产业链图谱
+│   ├── reference/         # 股票列表、标普 100
 │   ├── prompts/           # CrewAI 中文提示词（cn.json）
 │   ├── stock_data/        # 行情 CSV 快照
 │   └── news/              # 新闻数据集
 ├── research/              # 未被 app.py 使用的实验代码
 │   ├── behavioral_value_indicators/
-│   ├── knowledge_graph/   # 产业链知识图谱构建脚本与输出
 │   └── query_parse/
 └── scripts/               # 一次性工具脚本
 ```

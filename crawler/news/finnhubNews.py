@@ -1,5 +1,6 @@
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
+from config_loader import FINNHUB_API_KEY  # 密钥在 config.ini [FINNHUB]
 
 from data_connection.mongodb import MongoConnection
 from crawler.utils import check_url_sync, save_urls_sync
@@ -9,7 +10,7 @@ import os
 
 class Finhub_Specific_Company_News():
     def __init__(self):
-        self.finnhub_client = finnhub.Client(api_key="***REMOVED***")
+        self.finnhub_client = finnhub.Client(api_key=FINNHUB_API_KEY)
         self.db_connection = MongoConnection('News')
         self.source = 'finnhub.io'
 
