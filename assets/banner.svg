@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="FunctionFinance — Ei, an LLM-powered financial analysis agent">
+  <defs>
+    <linearGradient id="bn-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#08162A"/>
+      <stop offset="1" stop-color="#0D2E45"/>
+    </linearGradient>
+    <linearGradient id="bn-fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7FE3D8" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7FE3D8" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="ff-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1F3A"/>
+      <stop offset="1" stop-color="#0E6E78"/>
+    </linearGradient>
+    <linearGradient id="ff-line" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#7FE3D8"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <pattern id="bn-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0 H0 V40" fill="none" stroke="#FFFFFF" stroke-opacity="0.045"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="320" rx="24" fill="url(#bn-bg)"/>
+  <rect width="1280" height="320" rx="24" fill="url(#bn-grid)"/>
+
+  <!-- faint market chart in the background, right side -->
+  <g fill="#7FE3D8" fill-opacity="0.10">
+    <rect x="890" y="196" width="14" height="44" rx="3"/><rect x="930" y="176" width="14" height="56" rx="3"/>
+    <rect x="970" y="188" width="14" height="38" rx="3"/><rect x="1010" y="150" width="14" height="62" rx="3"/>
+    <rect x="1050" y="128" width="14" height="58" rx="3"/><rect x="1090" y="140" width="14" height="40" rx="3"/>
+    <rect x="1130" y="100" width="14" height="64" rx="3"/><rect x="1170" y="84" width="14" height="54" rx="3"/>
+  </g>
+  <path d="M860 236 L897 210 L937 196 L977 205 L1017 172 L1057 150 L1097 158 L1137 122 L1177 104 L1230 80" fill="none" stroke="url(#bn-fade)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- logo mark (same as assets/logo.svg), scaled -->
+  <g transform="translate(88 80) scale(1.25)">
+    <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#ff-bg)"/>
+    <rect x="4.5" y="4.5" width="119" height="119" rx="27.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.14"/>
+    <g fill="#FFFFFF" fill-opacity="0.28">
+      <rect x="28" y="74" width="12" height="24" rx="3"/><rect x="33" y="68" width="2" height="36" rx="1"/>
+      <rect x="50" y="62" width="12" height="32" rx="3"/><rect x="55" y="55" width="2" height="45" rx="1"/>
+      <rect x="72" y="48" width="12" height="38" rx="3"/><rect x="77" y="40" width="2" height="52" rx="1"/>
+    </g>
+    <path d="M24 88 L46 70 L62 76 L96 38" fill="none" stroke="url(#ff-line)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="96" cy="38" r="9" fill="#F5B841"/>
+  </g>
+
+  <!-- wordmark -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="292" y="164" font-size="78" font-weight="700" letter-spacing="-1.5" fill="#FFFFFF">Function<tspan fill="#7FE3D8">Finance</tspan></text>
+    <text x="296" y="214" font-size="28" font-weight="400" fill="#A9BCCF">Ei · LLM-powered financial analysis agent</text>
+    <g font-size="17" font-weight="600" fill="#7FE3D8" fill-opacity="0.9">
+      <rect x="296" y="238" width="124" height="32" rx="16" fill="#7FE3D8" fill-opacity="0.10"/>
+      <text x="358" y="260" text-anchor="middle">LangGraph</text>
+      <rect x="430" y="238" width="98" height="32" rx="16" fill="#7FE3D8" fill-opacity="0.10"/>
+      <text x="479" y="260" text-anchor="middle">CrewAI</text>
+      <rect x="538" y="238" width="112" height="32" rx="16" fill="#7FE3D8" fill-opacity="0.10"/>
+      <text x="594" y="260" text-anchor="middle">AkShare</text>
+      <rect x="660" y="238" width="112" height="32" rx="16" fill="#F5B841" fill-opacity="0.12"/>
+      <text x="716" y="260" text-anchor="middle" fill="#F5B841">A · HK · US</text>
+    </g>
+  </g>
+</svg>

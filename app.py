@@ -38,6 +38,7 @@ import operator
 import time
 import faiss
 import logging
+import shutil
 
 # 运行期间同样屏蔽这类弃用提示（例如每次对话都出现的 langchain-openai 嵌入接口的
 # PydanticDeprecatedSince20: The `dict` method is deprecated）
@@ -265,8 +266,34 @@ async def run_handle_conversation(user_input, state):
     state, response = await loop.run_in_executor(None, handle_conversation, user_input, state)
     return state, response
 
+# 启动横幅（pyfiglet "slant" 字体生成，宽 79 列，适配 80 列终端）
+BANNER = r"""
+    ______                 __  _             _______
+   / ____/_  ______  _____/ /_(_)___  ____  / ____(_)___  ____ _____  ________
+  / /_  / / / / __ \/ ___/ __/ / __ \/ __ \/ /_  / / __ \/ __ `/ __ \/ ___/ _ \
+ / __/ / /_/ / / / / /__/ /_/ / /_/ / / / / __/ / / / / / /_/ / / / / /__/  __/
+/_/    \__,_/_/ /_/\___/\__/_/\____/_/ /_/_/   /_/_/ /_/\__,_/_/ /_/\___/\___/
+"""
+
+
+def print_banner():
+    art = BANNER.strip("\n").splitlines()
+    width = max(len(line) for line in art)
+    pad = " " * max(0, (shutil.get_terminal_size((100, 24)).columns - width) // 2)
+    print()
+    for line in art:
+        print(pad + Fore.CYAN + Style.BRIGHT + line + Style.RESET_ALL)
+    print()
+    print(pad + Style.DIM + "Ei · LLM-powered financial analysis agent".center(width) + Style.RESET_ALL)
+    print(pad + Style.DIM + "─" * width + Style.RESET_ALL)
+    print(pad + Style.BRIGHT + "Welcome to Function Finance".center(width) + Style.RESET_ALL)
+    print(pad + Style.DIM + "Type \\exit (or \\结束) to quit".center(width) + Style.RESET_ALL)
+    print()
+
+
 async def main_loop():
     global user_knowledge
+    print_banner()
     user_id = input("Please enter your username: ")
     user_profiles = load_user_profiles()
     user_knowledge = []
@@ -300,14 +327,6 @@ async def main_loop():
     # print(system_message)
     state = {"messages": [system_message], "system_messages": True}
 
-    def print_centered(text, width=180):
-        print(text.center(width))
-    print()
-    print_centered("#################################")
-    print_centered("## Welcome to Function Finance ##")
-    print_centered("#################################")
-    print()
-    time.sleep(0.5)
     print(f"Hi {user_id}! I'm Ei🙂, what can I help you?\n")
     while True:
         try:

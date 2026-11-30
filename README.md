@@ -1,66 +1,94 @@
-# FunctionFinance (Ei Agent)
+<p align="center">
+  <img src="assets/banner.svg" alt="FunctionFinance — Ei, an LLM-powered financial analysis agent" width="100%">
+</p>
 
-[English](#english) | [中文](#chinese)
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-<a name="english"></a>
+<p align="center">
+  <img alt="Python 3.11" src="https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white">
+  <img alt="LangGraph" src="https://img.shields.io/badge/agent-LangGraph-0E6E78">
+  <img alt="CrewAI" src="https://img.shields.io/badge/multi--agent-CrewAI-0B1F3A">
+  <img alt="Markets" src="https://img.shields.io/badge/markets-A%20%C2%B7%20HK%20%C2%B7%20US-F5B841">
+</p>
 
-FunctionFinance is a financial analysis agent built on large language models (LLM), codenamed "Ei". It wires together quantitative data (prices, ratios, filings) and text sources (news, posts) for queries, summaries, and scripted workflows—not a substitute for professional advice.
+**FunctionFinance** is a financial analysis agent built on large language models, codenamed **Ei**. It wires together quantitative data (prices, ratios, filings) and text sources (news, posts) behind a single conversational entry point, so a question in plain English or Chinese becomes data retrieval, analysis and a written answer. It is a research tool, not a substitute for professional advice.
+
+```text
+    ______                 __  _             _______
+   / ____/_  ______  _____/ /_(_)___  ____  / ____(_)___  ____ _____  ________
+  / /_  / / / / __ \/ ___/ __/ / __ \/ __ \/ /_  / / __ \/ __ `/ __ \/ ___/ _ \
+ / __/ / /_/ / / / / /__/ /_/ / /_/ / / / / __/ / / / / / /_/ / / / / /__/  __/
+/_/    \__,_/_/ /_/\___/\__/_/\____/_/ /_/_/   /_/_/ /_/\__,_/_/ /_/\___/\___/
+
+                   Ei · LLM-powered financial analysis agent
+───────────────────────────────────────────────────────────────────────────────
+                          Welcome to Function Finance
+                         Type \exit (or \结束) to quit
+
+Please enter your username: alice
+Hi alice! I'm Ei🙂, what can I help you?
+
+You: What's the latest news about Alibaba?
+calling data_acquisition...|  query: Alibaba latest news | latest_news: True | ...
+```
 
 ## Core features
 
-*   **Trend forecast**: Price-direction style outputs using technical-style inputs and simple behavioral-finance framing where implemented.
-*   **Report-style analysis**: Chains that produce macro / sector / single-name writeups from retrieved data; task graphs can chain multiple tools.
-*   **Data acquisition**: Crawlers and connectors for Chinese financial sites (e.g. Eastmoney-class sources), plus historical series where available.
-*   **Stock selection**: Portfolio-style suggestions driven by multi-role or debate-style prompts over the same data layer.
-*   **Long-term memory**: FAISS-backed storage for user-related embeddings and past turns so follow-up questions can reuse context.
+| Capability | What it does |
+| --- | --- |
+| **Data acquisition** | Latest quotes, latest news (Eastmoney + DuckDuckGo) and historical data. Historical requests are matched against a catalog of **267 data functions in 42 categories** through keyword matching, LLM filtering, semantic search and reranking, then called automatically. |
+| **Report analysis** | Macro, industry and single-stock reports written by CrewAI teams of specialist analyst agents; complex objectives are broken down by an orchestrator and dispatched to the right team. |
+| **Trend forecast** | Captures a live price chart and has a vision model read it from a technical or behavioral-finance angle, returning buy / hold / sell with a confidence level. |
+| **Stock selection** | Two decision modes: a senior agent weighing two experts' views, or two analyst agents debating until they reach consensus. |
+| **Long-term memory** | Builds a profile of each user (financial attributes and behavioral biases) across conversations and tailors answers to it. |
 
 ## Tech stack
 
-*   **Orchestration**: [LangChain](https://github.com/langchain-ai/langchain), [LangGraph](https://github.com/langchain-ai/langgraph)
-*   **LLM**: OpenAI GPT-4o / GPT-3.5 by default; other providers (e.g. Claude, Llama) via config if you wire them in.
-*   **Vectors**: FAISS
-*   **Data**: In-repo crawlers and parsers aimed at Chinese market sources.
+- **Orchestration**: [LangChain](https://github.com/langchain-ai/langchain), [LangGraph](https://github.com/langchain-ai/langgraph), [CrewAI](https://github.com/crewAIInc/crewAI)
+- **Models**: any OpenAI-compatible gateway, configured in `config.ini` (tested with `gemini-3.5-flash` and `qwen3.7-text-embedding`)
+- **Data**: [AkShare](https://github.com/akfamily/akshare), yfinance, in-repo crawlers for Chinese and global financial sites
+- **Storage**: FAISS (conversation memory), MongoDB (data-function catalog)
 
 ## Quick start
 
-### 1. Clone the project
+**1. Clone and install** (Python 3.11, using [uv](https://github.com/astral-sh/uv)):
 
 ```bash
-git clone https://github.com/yourusername/FunctionFinance.git
-cd FunctionFinance
+git clone https://github.com/yyveggie/Function-Finance.git
+cd Function-Finance
+uv venv .venv --python 3.11
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m nltk.downloader wordnet          # used by keyword matching
+.venv/bin/python -m playwright install chromium      # used by trend forecasts
 ```
 
-### 2. Install dependencies
-
-Python 3.9+ is recommended.
-
-```bash
-pip install -r requirements.txt
-```
-
-If `requirements.txt` is missing or incomplete, install from imports (e.g. `langchain`, `langchain-openai`, `langgraph`, `faiss-cpu`, `colorama`).
-
-### 3. Configure API keys
-
-Do not commit real secrets. If the repo ships `config.ini.example`, copy it; otherwise create `config.ini` in the project root:
-
-```bash
-cp config.ini.example config.ini   # when the example file exists
-```
+**2. Configure.** Create `config.ini` in the project root. It is gitignored; never commit real keys. `config_loader.py` expects every section it reads to exist (placeholder values are fine for providers you don't use). The ones that matter are:
 
 ```ini
 [OPENAI]
-API_KEY = sk-xxxxxx
-...
+API_KEY = <your-gateway-key>
+BASE_URL = https://<your-openai-compatible-gateway>/v1
+GPT4O = gemini-3.5-flash
+GPT4 = gemini-3.5-flash
+GPT35 = gemini-3.5-flash
+
+[EMBEDDING]
+OPENAI_EMBEDDING = qwen3.7-text-embedding
 ```
 
-### 4. Run the agent
+**3. Load the data-function catalog** into a local MongoDB (needed for historical data):
 
 ```bash
-python app.py
+.venv/bin/python apis/save_to_mongodb.py
 ```
 
-Enter a username at the prompt to start a session.
+**4. Run:**
+
+```bash
+.venv/bin/python app.py
+```
 
 ## Project layout
 
@@ -70,12 +98,13 @@ FunctionFinance/
 ├── config_loader.py       # Reads API keys and model names from config.ini
 ├── config.py              # Query-parsing config shared by the crawlers
 ├── config.ini             # Local secrets (gitignored)
+├── assets/                # Logo and README banner
 │
 ├── scheduler/             # The agent's tools: forecast, data, reports, stock selection
 ├── apis/                  # Data-function catalog (AkShare wrappers + interface.json metadata)
 ├── crawler/               # Scrapers for news, posts, filings, quotes, ...
 ├── crawler_classifier/    # Groups crawlers by data category
-├── web_search/            # Bing / Google / SearXNG search and page scraping
+├── web_search/            # Page scraping, SearXNG search and RAG helpers
 ├── proxy_pool/            # Proxy IPs for the crawlers
 ├── fake_headers/          # Vendored random request-header generator
 ├── data_connection/       # MongoDB access, data upload and export scripts
@@ -92,117 +121,12 @@ FunctionFinance/
 └── scripts/               # One-off utility scripts
 ```
 
-Local caches such as the flashrank models live in `.cache/`, which is gitignored.
+Local caches (flashrank models, chart screenshots) live in `.cache/`, and saved query results in `output/`; both are gitignored.
 
 ## Disclaimer
 
-*   For learning and research only; not investment advice.
-*   Keep API keys out of public repos.
-
-## License
-
-[MIT](LICENSE)
-
----
-
-<a name="chinese"></a>
-
-## 中文介绍
-
-FunctionFinance 是基于大语言模型 (LLM) 的金融分析 Agent，代号 Ei。项目把行情/财报等结构化数据和新闻、帖子等文本源接进同一套工具链，用于查询、摘要和可编排的任务流程；输出需自行核验，不能当作投资建议。
-
-## 核心功能
-
-*   **趋势预测**：在已有指标与简单行为金融表述上，生成方向性/解释性输出（实现以代码为准）。
-*   **研报类分析**：通过 LangChain/LangGraph 等链接工具，生成宏观、行业或个股类文字稿；支持多步任务编排。
-*   **数据获取**：自研爬虫与连接器，面向东方财富等中文财经源，并可在部分模块中拉取历史序列数据。
-*   **选股 / 组合建议**：用多角色或辩论式提示在同一数据层上给出组合向建议，属于实验性能力。
-*   **长期记忆**：使用 FAISS 存向量化的用户相关片段与历史对话，便于多轮追问沿用上下文。
-
-## 技术架构
-
-*   **编排**: [LangChain](https://github.com/langchain-ai/langchain), [LangGraph](https://github.com/langchain-ai/langgraph)
-*   **模型**: 默认 OpenAI GPT-4o / GPT-3.5；可按配置接入 Claude、Llama 等（需自行对接）。
-*   **向量库**: FAISS
-*   **数据**: 仓库内爬虫与解析，主要面向 A 股/中文财经站点。
-
-## 快速开始
-
-### 1. 克隆项目
-
-```bash
-git clone https://github.com/yourusername/FunctionFinance.git
-cd FunctionFinance
-```
-
-### 2. 安装依赖
-
-建议使用 Python 3.9+。
-
-```bash
-pip install -r requirements.txt
-```
-
-若缺少 `requirements.txt` 或依赖不全，请根据代码中的 `import` 手动安装，例如 `langchain`、`langchain-openai`、`langgraph`、`faiss-cpu`、`colorama` 等。
-
-### 3. 配置 API Key
-
-勿把真实密钥提交到仓库。若仓库提供 `config.ini.example` 可复制为 `config.ini`，否则在项目根新建 `config.ini`：
-
-```bash
-cp config.ini.example config.ini   # 存在示例文件时
-```
-
-```ini
-[OPENAI]
-API_KEY = sk-xxxxxx
-...
-```
-
-### 4. 运行 Agent
-
-```bash
-python app.py
-```
-
-启动后在命令行输入用户名即可开始会话。
-
-## 项目结构
-
-```text
-FunctionFinance/
-├── app.py                 # 入口：Agent 图与工具注册
-├── config_loader.py       # 从 config.ini 读取 API Key 和模型名
-├── config.py              # 爬虫共用的查询解析配置
-├── config.ini             # 本地密钥（已被 git 忽略）
-│
-├── scheduler/             # Agent 的各个工具：预测、数据获取、研报、选股
-├── apis/                  # 数据函数目录（AkShare 封装 + interface.json 元数据）
-├── crawler/               # 新闻、帖子、公告、行情等爬虫
-├── crawler_classifier/    # 按数据类别组织爬虫
-├── web_search/            # Bing / Google / SearXNG 搜索与网页抓取
-├── proxy_pool/            # 爬虫用代理 IP 池
-├── fake_headers/          # 内置的随机请求头生成库
-├── data_connection/       # MongoDB 访问、数据上传与导出脚本
-│
-├── data/                  # 非代码数据
-│   ├── category_files/    # config.py 使用的分类与股票列表
-│   ├── reference/         # 股票列表、标普 100
-│   ├── prompts/           # CrewAI 中文提示词（cn.json）
-│   ├── stock_data/        # 行情 CSV 快照
-│   └── news/              # 新闻数据集
-├── research/              # 未被 app.py 使用的实验代码
-│   ├── behavioral_value_indicators/
-│   └── query_parse/
-└── scripts/               # 一次性工具脚本
-```
-
-flashrank 模型等本地缓存位于 `.cache/`（已被 git 忽略）。
-
-## 注意事项
-
-*   仅供学习与研究，不构成投资建议。
-*   妥善保管 API Key，勿上传到公共代码库。
+- For learning and research only. Nothing produced by this project is investment advice.
+- Keep API keys out of public repositories.
 
 ## License
 
