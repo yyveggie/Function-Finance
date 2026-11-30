@@ -17,8 +17,10 @@ class SkewnessKurtosis(object):
         return skewness, kurt
 
 if __name__ == '__main__':
-    # 创建 StockAnalysis 类实例
-    analysis = SkewnessKurtosis()
+    ticker = "AAPL"
+    # Ticker.history 返回单层列（Open/High/Low/Close...），可直接取 'Close'
+    data = yf.Ticker(ticker).history(period="1mo")
+    analysis = SkewnessKurtosis(data)
 
     # 计算偏度和峰度
     skewness, kurt = analysis.calculate_skewness_kurtosis()

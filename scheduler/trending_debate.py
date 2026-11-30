@@ -13,12 +13,13 @@ from config_loader import (
     OPENAI_API_KEY,
     GPT4O,
 )
+from scheduler.chart_utils import chart_path, infer_area
 
 class StockAnalyzer:
     def __init__(self):
         pass
 
-    def us_stock_capture(self, playwright, stock_code, selected_indicators):
+    def us_stock_capture(self, playwright, stock_code, selected_indicators, path):
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context()
         page = context.new_page()
@@ -81,7 +82,7 @@ class StockAnalyzer:
         # 等待3秒使图表完全加载
         page.wait_for_timeout(3000)
         # 截图并保存
-        page.screenshot(path=f"test_{stock_code}.png", full_page=True)
+        page.screenshot(path=path, full_page=True)
 
         context.close()
         browser.close()
@@ -174,20 +175,22 @@ def main(ticker, user_knowledge):
     # selected_indicators = input('请输入您想分析的金融指标（最多三项，用‘,’分离）:') # ['MACD', 'RSI', 'Moving Average']
     # selected_indicators = selected_indicators.split(',') or selected_indicators.split('，')
     selected_indicators = ['MACD', 'RSI']
-    if os.path.exists(f"test_{ticker}.png"):
-        pass
-    else:
+    area = infer_area(ticker)
+    if area != '美国':
+        raise ValueError(f"Consensus debate only supports US stocks (stockanalysis.com charts), got {ticker!r}")
+    # 截图按 代码 + 指标 + 日期 缓存，避免一直分析第一次截到的旧图
+    image1_path = chart_path(ticker, selected_indicators, area)
+    if not os.path.exists(image1_path):
         with sync_playwright() as p:
-            analyzer.us_stock_capture(p, ticker, selected_indicators)
-    image1_path = f"test_{ticker}.png"
+            analyzer.us_stock_capture(p, ticker, selected_indicators, image1_path)
     with open(image1_path, "rb") as image_file:
         img = Image.open(image_file)
         # 将图片转换为 base64 编码的数据
         buffer = io.BytesIO()
         img.save(buffer, format="PNG")
         image_data = base64.b64encode(buffer.getvalue()).decode("utf-8")
-    client_1 = analyzer.behavior_analyze(ticker, image_data, selected_indicators, user_knowledge)
-    client_2 = analyzer.technical_analyze(ticker, image_data, selected_indicators, user_knowledge)
+    client_1 = analyzer.behavior_analyze(ticker, image_data, user_knowledge)
+    client_2 = analyzer.technical_analyze(ticker, image_data, user_knowledge, selected_indicators)
     
     return client_1, client_2, image_data
 

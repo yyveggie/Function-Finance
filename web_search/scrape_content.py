@@ -34,8 +34,9 @@ async def read_website_traf(url: str, session: aiohttp.ClientSession):
         return None
 
 async def read_website_playwright(url: str):
-    result_pw = await headless_scrape.run([url])
-    return result_pw
+    # headless_scrape.run 接收 URL 列表并返回同样长度的列表（元素是正文或 None），这里只取第一个
+    results = await headless_scrape.run([url])
+    return results[0] if results else None
 
 async def scrape_content(url: str, session: aiohttp.ClientSession, max_content_length, proxy=None):
     result_traf = await read_website_traf(url, session)
@@ -62,17 +63,14 @@ async def scrape_content(url: str, session: aiohttp.ClientSession, max_content_l
 
 async def scrape_urls(urls: List[str], max_content_length):
     async with aiohttp.ClientSession(headers=random_header) as session:
-        semaphore = asyncio.Semaphore(3)  # 限制并发数
-        tasks = []
-        for url in urls:
-            usable_ip = ui()
-            proxy = await usable_ip._get_proxy(session)
-            
+        semaphore = asyncio.Semaphore(3)  # 限制并发数：在任务内部获取，才能真正限制同时抓取的页面数
+
+        async def limited_scrape(url):
             async with semaphore:
-                task = asyncio.ensure_future(
-                    scrape_content(url, session, max_content_length, proxy))
-                tasks.append(task)
-        results = await asyncio.gather(*tasks)
+                return await scrape_content(url, session, max_content_length)
+
+        # 原来这里每个 URL 都从 Redis 取一次代理但从未使用，Redis 不可用时整个抓取直接报错，已移除
+        results = await asyncio.gather(*(limited_scrape(url) for url in urls))
         return [result for result in results if result is not None]
 
 

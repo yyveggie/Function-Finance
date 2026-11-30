@@ -40,8 +40,12 @@ class DataDownloadr:
     async def function_calling(self, query):
         match_list, query_eng, type_ = await keyword_match.run(query=query)
         filter_list = await function_filter.run(query=query_eng, functions_list=match_list)
-        match_functions = await semantic_match.run(query=query, items=filter_list)
+        # 库里的向量是英文接口描述的嵌入，所以用翻译后的 query_eng 做语义匹配
+        match_functions = await semantic_match.run(query=query_eng, items=filter_list)
         functions = await self.collect_functions(function_names=match_functions, type=type_)
+        if not functions:
+            # 没有匹配到接口时直接说明；否则 reranker 会在空输入上报错，或让 GPT-4o 在没有工具的情况下编造数据
+            return f"No matching data interface was found for this query: {query}"
         rerank_functions = await function_reranker.run(query=query_eng, functions=functions)
         res = await self.calling(functions=rerank_functions, query=query_eng)
         return res

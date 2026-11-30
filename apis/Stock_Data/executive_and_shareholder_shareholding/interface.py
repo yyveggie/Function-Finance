@@ -134,7 +134,7 @@ def stock_gdfx_holding_analyse_em(date: str,
     return df
 
 
-@action(name="GetTop10CirculatingShareholders")
+@action(name="GetTop10CirculatingShareholdersHoldingDetail")
 @handle_large_data()
 def stock_gdfx_free_holding_detail_em(date: str,
                                       ) -> pd.DataFrame:
@@ -211,7 +211,7 @@ def stock_gdfx_holding_statistics_em(date: str,
     return df
 
 
-@action(name="GetTopTenShareholdersTeamwork")
+@action(name="GetTopTenCirculatingShareholdersTeamwork")
 @handle_large_data()
 def stock_gdfx_free_holding_teamwork_em(symbol: str = "全部",
                                         ) -> pd.DataFrame:

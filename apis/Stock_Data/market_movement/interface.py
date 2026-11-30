@@ -32,4 +32,4 @@ def stock_board_change_em(
     Return:
         ['板块名称', '涨跌幅', '主力净流入', '板块异动总次数', '板块异动最频繁个股及所属类型-股票代码', '板块异动最频繁个股及所属类型-股票名称', '板块异动最频繁个股及所属类型-买卖方向', '板块具体异动类型列表及出现次数']
     """
-    return filtered_df
+    return ak.stock_board_change_em()

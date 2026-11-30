@@ -144,7 +144,7 @@ def stock_intraday_sina(symbol: str, date: str = datetime_utils.yyyymmdd()) -> p
     return ak.stock_intraday_sina(symbol=symbol, date=date)
 
 
-@action(name="GetMinutelyMarketData")
+@action(name="GetLatestDayMinutelyMarketData")
 @handle_large_data()
 def stock_zh_a_hist_pre_min_em(
     symbol: str, 

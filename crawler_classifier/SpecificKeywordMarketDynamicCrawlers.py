@@ -29,7 +29,7 @@ class SpecificKeywordMarketDynamicClawlerFunctions(object):
     def GoogleFinance(self):
         try:
             cnbc = GoogleFinance_Specific_Keyword_Market_Dynamic(config)
-            data["data"] = cnbc.download()
+            data = {"data": cnbc.download()}
             self.alldata["googlefinance_marketdynamics"] = data
         except Exception as e:
             logging.error("Error in googlefinance_marketdynamics: %s", e)

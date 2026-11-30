@@ -54,7 +54,7 @@ class UserDetail(BaseModel):
     stock_information: Optional[List[str]] = Field(
         description="Extract or infer the mentioned companies name, listing_exchanges and tickers from the query.",
         default=[],
-        examples=[["{
+        examples=[["""{
                    'Apple': {
                             'listing_exchange 1': ['Nasdaq'],
                             'ticker 1': ['AAPL']
@@ -65,7 +65,7 @@ class UserDetail(BaseModel):
                             'listing_exchange 2': ['HKEX'],
                             'ticker 2': ['09988'],
                             }
-                }"]]
+                }"""]]
         )
     start_date: Optional[List[str]] = Field(
         description="Extract relevant date from the query, which is the beginning date of a time period. It may be necessary to infer forward from the current date.", 

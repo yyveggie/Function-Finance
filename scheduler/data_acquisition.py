@@ -11,12 +11,13 @@ class Data_Acquisition:
         self.historical_financial_data = historical_financial_data
 
     def __call__(self):
+        # 三类数据互相独立：用户同时要新闻和行情时两者都取，而不是只取第一个
         results = []
         if self.latest_news:
             results.append(asyncio.run(web_scrape.run(self.query)))
-        elif self.latest_financial_data:
+        if self.latest_financial_data:
             results.append(quick_latest_data.run(self.query))
-        elif self.historical_financial_data:
+        if self.historical_financial_data:
             results.append(asyncio.run(historical_data_retrieval.run(self.query)))
         return results
 

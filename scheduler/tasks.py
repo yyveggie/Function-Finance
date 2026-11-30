@@ -4,7 +4,12 @@ from crewai import Task
 from textwrap import dedent
 from pydantic import BaseModel, Field
 from scheduler.prompt_tips import tip_section, encourage_section
+import re
 import time
+
+def _safe_name(text, max_len=40):
+    # 查询直接拼进文件名会因 "/"、过长（中文每字 3 字节，macOS 上限 255 字节）而写文件失败
+    return re.sub(r"\W+", "_", str(text)).strip("_")[:max_len] or "query"
 
 class Output(BaseModel):
     recommendations: list[dict] = Field(description='A list containing three dictionaries, giving the final confidence level and reason for each recommendation.')
@@ -31,7 +36,7 @@ class FinancialTasks:
             output_pydantic=Output,
             async_execution=False,
             agent=agent,
-            output_file=f"./output/global_news_analysis_{company}_{time.time()}.md",
+            output_file=f"./output/global_news_analysis_{_safe_name(company)}_{time.time()}.md",
         )
 
     def financial_industry_analysis_task(self, agent, company):
@@ -125,7 +130,7 @@ class FinancialTasks:
             output_pydantic=Output,
             async_execution=False,
             agent=agent,
-            output_file=f"./output/behavioral_financial_analysis_{company}_{time.time()}.md",
+            output_file=f"./output/behavioral_financial_analysis_{_safe_name(company)}_{time.time()}.md",
         )
 
     def sentiment_analysis_task(self, agent, company):
@@ -149,7 +154,7 @@ class FinancialTasks:
             output_pydantic=Output,
             async_execution=False,
             agent=agent,
-            output_file=f"./output/sentiment_analysis_{company}_{time.time()}.md",
+            output_file=f"./output/sentiment_analysis_{_safe_name(company)}_{time.time()}.md",
         )
 
     def competitor_analysis_task(self, agent, query):
@@ -540,6 +545,6 @@ class FinancialTasks:
             output_pydantic=Output,
             async_execution=False,
             agent=agent,
-            output_file=f"./output/final_recommendation_{company}_{time.time()}.md",
+            output_file=f"./output/final_recommendation_{_safe_name(company)}_{time.time()}.md",
         )
 

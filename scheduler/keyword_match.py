@@ -38,6 +38,12 @@ ALLOWED_FREQUENCIES = ['-', 'Real-Time', 'Intraday', 'Tick', 'Secondly', 'Minute
                        'Weekly', 'Monthly', 'Quarterly', 'Annually', 'Reportly']
 ALLOWED_SPECIFIC_OR_ALL = ["Specific", "Nonspecific"]
 ALLOWED_LISTED_COUNTRIES = ['US', 'China', 'Hong Kong']
+# 部分 interface.json 写的是交易所/板块而不是地区，匹配时先映射成地区，否则这些接口永远匹配不到
+EXCHANGE_TO_REGION = {
+    'SSE': 'China', 'SZSE': 'China', 'BSE': 'China', 'A-Shares': 'China', 'B-Shares': 'China',
+    'HKEX': 'Hong Kong',
+    'NASDAQ': 'US', 'NYSE': 'US',
+}
 
 
 class QueryCompletionOutput(BaseModel):
@@ -225,7 +231,10 @@ class KeywordMatch:
                 collection = await self.mongo_conn.get_collection(collection_name)
                 async for document in collection.find({}):
                     # 匹配 listed_country_or_region
-                    item_countries = set([country.strip() for country in document.get("listed_country_or_region", "-").split(',')])
+                    item_countries = set(
+                        EXCHANGE_TO_REGION.get(country.strip(), country.strip())
+                        for country in document.get("listed_country_or_region", "-").split(',')
+                    )
                     if not (item_countries & agent_countries) and "-" not in item_countries:
                         continue
 

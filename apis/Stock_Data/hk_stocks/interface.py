@@ -101,7 +101,7 @@ def stock_hk_spot() -> pd.DataFrame:
     return df
 
 
-@action(name="RetrieveTimeSharingData")
+@action(name="RetrieveHKTimeSharingData")
 @handle_large_data()
 def stock_hk_hist_min_em(
     symbol: str,

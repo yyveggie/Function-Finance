@@ -1,11 +1,11 @@
 from colorama import Fore, Style
-from langchain.schema import HumanMessage, SystemMessage 
+from langchain.schema import HumanMessage, SystemMessage
 from . import AgentDetails, Agent
 
 class TWOAI:
     """
     Class representing an AI that can engage in a conversation with another AI.
-    
+
         ai_details (AIDetails): Details of the AI including name and objective.
         model (str): The model used by the AI.
         system_prompt (str): The prompt for the AI conversation system.
@@ -14,17 +14,20 @@ class TWOAI:
         extra_stops (list): Additional stop words to include in the AI response.
         exit_word (str): The exit word to use in the AI response. Defaults to "<DONE!>".
         max_exit_words (int): The maximum number of exit words to include in the AI responses for the conversation to conclude. Defaults to 2.
+        max_rounds (int): Hard cap on debate turns, so a debate that never reaches consensus still ends. Defaults to 10.
     """
     def __init__(
-            self, 
+            self,
             agent_details: AgentDetails,
             system_prompt: str,
-            max_tokens: int=4094, 
-            num_context: int=4094, 
+            max_tokens: int=4094,
+            num_context: int=4094,
             extra_stops: list[str] = [],
             exit_word: str = "<DONE!>",
             temperature: float = 0.7,
-            max_exit_words: int = 2
+            max_exit_words: int = 2,
+            max_rounds: int = 10,
+            max_empty_retries: int = 3,
         ) -> None:
         self.agent_details = agent_details
         self.max_tokens = max_tokens
@@ -38,6 +41,8 @@ class TWOAI:
         self.exit_word = exit_word
         self.exit_word_count = 0
         self.max_exit_words = max_exit_words
+        self.max_rounds = max_rounds
+        self.max_empty_retries = max_empty_retries
 
         self.models = {agent['name']: agent['model'] for agent in agent_details}
 
@@ -49,60 +54,50 @@ class TWOAI:
             return self.agent_details[1]
         return self.agent_details[0]
 
-    def next_response(self, ticker, user_knowledge, image_data, initial_analysis, first_round, show_output: bool = False) -> str:
+    def initial_analysis(self, agent: Agent, ticker, user_knowledge, image_data) -> str:
+        """每个分析师用自己的模型、自己的 objective 先独立读一遍图。"""
+        context = f"Stock: {ticker}\n"
+        if user_knowledge:
+            context += f"User's financial background: {'; '.join(user_knowledge)}\n"
+        text = [
+            SystemMessage(content=agent['objective']),
+            HumanMessage(
+                content=[
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/png;base64,{image_data}",  # noqa: E501 # type: ignore
+                        },
+                    },
+                    {"type": "text", "text": context + agent['user_prompt']},
+                ]
+            )
+        ]
+        response = self.models[agent['name']].invoke(text)
+        return response.content.strip()
+
+    def next_response(self, show_output: bool = False) -> str:
+        """当前发言方基于完整辩论记录回应一轮，然后轮到对方。"""
         if len(self.agent_details) < 2:
             raise Exception("Not enough AI details provided")
 
         current_model = self.models[self.current_agent['name']]
-
-        # 在函数开头定义instructions变量
-        instructions = f"{self.current_agent['objective']}"
-
-        if first_round:
-            for agent in self.agent_details:
-                if agent['name'] not in initial_analysis:
-                    instructions = f"{agent['objective']}"
-                    user_prompt = f"{agent['user_prompt']}"
-                    text = [
-                        SystemMessage(content=instructions),
-                        HumanMessage(
-                            content=[
-                                {
-                                    "type": "image_url",
-                                    "image_url": {
-                                        "url": f"data:image/png;base64,{image_data}",  # noqa: E501 # type: ignore
-                                    },
-                                },
-                                {"type": "text", "text": user_prompt},
-                            ]
-                        )
-                    ]
-                    
-                    # 将模型生成的分析结果存储在initial_analysis字典中
-                    response = current_model.invoke(text)
-                    initial_analysis[agent['name']] = response.content.strip()
-
-            self.current_agent = self.get_opposite_ai()
-            text = initial_analysis[self.current_agent['name']]
-        else:
-            text = initial_analysis[self.current_agent['name']]
-
-        self.messages += text + "\n"
-
         messages = [
-            SystemMessage(content=instructions),
+            SystemMessage(content=self.current_agent['objective']),
             HumanMessage(content=self.messages)
         ]
 
         if show_output:
             print(Fore.YELLOW + f"{self.current_agent['name']} is thinking..." + Style.RESET_ALL, end='\r')
 
-        resp = current_model.invoke(messages)
-        text: str = resp.content.strip()
-
-        if not text:
+        text = ""
+        for _ in range(self.max_empty_retries):
+            text = current_model.invoke(messages).content.strip()
+            if text:
+                break
             print(Fore.RED + f"Error: {self.current_agent['name']} response was empty, trying again." + Style.RESET_ALL)
-            return self.next_response(ticker, user_knowledge, image_data, initial_analysis, first_round, show_output)
+        if not text:
+            raise RuntimeError(f"{self.current_agent['name']} returned empty responses {self.max_empty_retries} times")
 
         if not text.startswith(self.current_agent['name'] + ": "):
             text = self.current_agent['name'] + ": " + text
@@ -116,20 +111,26 @@ class TWOAI:
                 self.bot_say(text, Fore.BLUE)
 
         self.current_agent = self.get_opposite_ai()
-        return text, first_round # type: ignore
+        return text
 
-    def start_conversation(self, ticker, user_knowledge, image_data):
-        initial_analysis = {}
-        first_round = True
+    def start_conversation(self, ticker, user_knowledge, image_data) -> str:
+        """返回完整的辩论记录（两份初始分析 + 每轮发言）。"""
+        # 第 0 轮：两位分析师各自独立分析，结果只写入辩论记录一次
+        for agent in self.agent_details:
+            analysis = self.initial_analysis(agent, ticker, user_knowledge, image_data)
+            self.messages += f"{agent['name']}: {analysis}\n"
+        self.current_agent = self.agent_details[0]
+
         try:
-            while True:
-                res, is_first_round = self.next_response(ticker, user_knowledge, image_data, initial_analysis, first_round, show_output=True)
-                first_round = False  # 在第一次对话后,将first_round设置为False
-                if not is_first_round and self.exit_word in res:
+            for _ in range(self.max_rounds):
+                res = self.next_response(show_output=True)
+                if self.exit_word in res:
                     self.exit_word_count += 1
-                if self.exit_word_count == self.max_exit_words:
+                if self.exit_word_count >= self.max_exit_words:
                     print(Fore.RED + "The conversation was concluded..." + Style.RESET_ALL)
-                    return
+                    break
+            else:
+                print(Fore.RED + f"No consensus after {self.max_rounds} rounds, stopping." + Style.RESET_ALL)
         except KeyboardInterrupt:
             print(Fore.RED + "Closing Conversation..." + Style.RESET_ALL)
-            return
+        return self.messages

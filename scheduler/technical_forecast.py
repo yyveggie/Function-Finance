@@ -18,6 +18,7 @@ from config_loader import (
     GPT4O,
     FREEIMAGE_API_KEY
 )
+from scheduler.chart_utils import chart_path, infer_area, to_cn_indicator
 
 llm = 'gpt4'
 
@@ -196,7 +197,7 @@ class StockAnalyzer:
     def __init__(self):
         pass
 
-    def us_stock_capture(self, playwright, stock_code, selected_indicators):
+    def us_stock_capture(self, playwright, stock_code, selected_indicators, path):
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context()
         page = context.new_page()
@@ -259,12 +260,12 @@ class StockAnalyzer:
         # 等待3秒使图表完全加载
         page.wait_for_timeout(3000)
         # 截图并保存
-        page.screenshot(path=f"test_{stock_code}.png", full_page=True)
+        page.screenshot(path=path, full_page=True)
 
         context.close()
         browser.close()
 
-    def chinese_stock_capture(self, playwright, stock_code, selected_indicators):
+    def chinese_stock_capture(self, playwright, stock_code, selected_indicators, path):
         zhibiao = ['布林线', '指数移动平均线（200）', '指数移动平均线（50）', '相对强弱指数', '移动平均线聚散指标', '简单移动平均线（200）', '简单移动平均线（50）', '随机指标']
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context()
@@ -274,7 +275,7 @@ class StockAnalyzer:
         page.goto(f"https://www.msn.cn/zh-cn/money/chart?id=adaimw&timeFrame=3M&chartType=candlestick&projection=false", wait_until="networkidle")
 
         # 使用循环和超时机制来点击"我接受"按钮
-        timeout = 10000  # 超时时间为 10 秒
+        timeout = 10  # 超时时间为 10 秒（与 time.time() 一样以秒为单位）
         start_time = time.time()
         while time.time() - start_time < timeout:
             accept_button = page.query_selector("#onetrust-accept-btn-handler")
@@ -299,6 +300,7 @@ class StockAnalyzer:
         popup.click(force=True)  # 强制点击弹窗
 
         for i in selected_indicators:
+            i = to_cn_indicator(i)  # 'MACD' -> '移动平均线聚散指标' 等，否则会误走"财务状况"分支
             if i in zhibiao:
                 # 点击"指标"
                 page.click("#FinanceChartPage > div > div.chartContainer-DS-EntryPoint1-1 > div > div > div:nth-child(1) > div > div.selectorsGroup-DS-EntryPoint1-1 > div:nth-child(2) > div > div > button")
@@ -310,26 +312,22 @@ class StockAnalyzer:
                 page.click(f"text={i}")
 
         # 截图并保存
-        page.screenshot(path=f"test_{stock_code}.png", full_page=True)
+        page.screenshot(path=path, full_page=True)
 
         context.close()
         browser.close()
 
     def analyze(self, stock_code, user_knowledge, selected_indicators, area="美国"):
-        if os.path.exists(f"test_{stock_code}.png"):
-            pass
-        else:
+        # 截图按 代码 + 指标 + 日期 缓存，避免一直分析第一次截到的旧图
+        image1_path = chart_path(stock_code, selected_indicators, area)
+        if not os.path.exists(image1_path):
             with sync_playwright() as p:
                 if area == '美国':
-                    # print(f'searching {stock_code}...', end='\n')
-                    self.us_stock_capture(p, stock_code, selected_indicators)
-                    # print('Done!')
+                    self.us_stock_capture(p, stock_code, selected_indicators, image1_path)
                 elif area == '中国':
-                    # print(f'searching {stock_code}...', end='\n')
-                    self.chinese_stock_capture(p, stock_code, selected_indicators)
-                    # print('Done!')
-            # 指定本地图片路径
-        image1_path = f"test_{stock_code}.png"
+                    self.chinese_stock_capture(p, stock_code, selected_indicators, image1_path)
+                else:
+                    raise ValueError(f"Unsupported area: {area!r} (expected '美国' or '中国')")
 
         # 读取图片文件
         with open(image1_path, "rb") as image_file:
@@ -342,7 +340,7 @@ class StockAnalyzer:
 
         system_message = dedent(f'''
                 As a skilled stock and technical analyst, providing price charts, please analyze the chart in detail based on the user's financial background:
-                {''.join(user_knowledge)}
+                {'; '.join(user_knowledge)}
                 Provide 'buy', 'sell', or 'hold' recommendations for the chart and explain your reasons (need to explain what features of the user lead to your choice), also please provide your confidence level (represented as a numerical value, such as 74%).
                 ''')
         user_prompt = dedent(f"""
@@ -394,24 +392,8 @@ class StockAnalyzer:
             return message.content[0].text
         
         elif llm.lower() == 'gpt4':
-            def upload_image(api_key):
-                api_url = "https://freeimage.host/api/1/upload"
-                data = {
-                    "key": api_key,
-                    "action": "upload",
-                    "source": image_data,
-                    "format": "json"
-                }
-                response = requests.post(api_url, data=data)
-                if response.status_code == 200:
-                    json_data = response.json()
-                    if json_data["status_code"] == 200 and json_data["success"]["code"] == 200:
-                        image_url = json_data["image"]["url"]
-                        return image_url
-                return None
-            image_url = upload_image(FREEIMAGE_API_KEY)
-            if image_url is None:
-                return None
+            # 直接以 base64 data URL 发送截图：不再经图床中转，上传失败也不会静默返回 None
+            image_url = f"data:image/png;base64,{image_data}"
             client = OpenAI(api_key=OPENAI_API_KEY)
             response = client.chat.completions.create(
                 model=GPT4O,
@@ -443,7 +425,7 @@ def main(ticker, user_knowledge):
     # ticker = input('请输入您想预测公司的股票代码:')
     # selected_indicators = input('请输入您想分析的金融指标（最多三项，用‘,’分离）:') # ['MACD', 'RSI', 'Moving Average']
     # selected_indicators = selected_indicators.split(',') or selected_indicators.split('，')
-    prediction = analyzer.analyze(ticker, user_knowledge, selected_indicators=['MACD', 'RSI'])
+    prediction = analyzer.analyze(ticker, user_knowledge, selected_indicators=['MACD', 'RSI'], area=infer_area(ticker))
     return prediction
 
 def run(ticker, user_knowledge):

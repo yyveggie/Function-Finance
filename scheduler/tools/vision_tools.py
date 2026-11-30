@@ -18,6 +18,7 @@ from config_loader import (
     GPT4O,
     FREEIMAGE_API_KEY
 )
+from scheduler.chart_utils import chart_path, infer_area
 
 llm = 'claude'
 
@@ -25,7 +26,7 @@ class StockAnalyzer:
     def __init__(self):
         pass
 
-    def us_stock_capture(self, playwright, stock_code, selected_indicators):
+    def us_stock_capture(self, playwright, stock_code, selected_indicators, path):
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context()
         page = context.new_page()
@@ -88,22 +89,19 @@ class StockAnalyzer:
         # 等待3秒使图表完全加载
         page.wait_for_timeout(3000)
         # 截图并保存
-        page.screenshot(path=f"test_{stock_code}.png", full_page=True)
+        page.screenshot(path=path, full_page=True)
 
         context.close()
         browser.close()
 
     def analyze(self, stock_code, selected_indicators, area="美国"):
-        if os.path.exists(f"test_{stock_code}.png"):
-            pass
-        else:
+        if area != '美国':
+            raise ValueError(f"Chart analysis tool only supports US stocks, got {stock_code!r} ({area})")
+        # 截图按 代码 + 指标 + 日期 缓存：不同指标、不同日期各自截图
+        image1_path = chart_path(stock_code, selected_indicators, area)
+        if not os.path.exists(image1_path):
             with sync_playwright() as p:
-                if area == '美国':
-                    # print(f'searching {stock_code}...', end='\n')
-                    self.us_stock_capture(p, stock_code, selected_indicators)
-                    # print('Done!')
-            # 指定本地图片路径
-        image1_path = f"test_{stock_code}.png"
+                self.us_stock_capture(p, stock_code, selected_indicators, image1_path)
 
         # 读取图片文件
         with open(image1_path, "rb") as image_file:
@@ -157,24 +155,8 @@ class StockAnalyzer:
             return message.content[0].text
         
         elif llm.lower() == 'gpt4':
-            def upload_image(api_key):
-                api_url = "https://freeimage.host/api/1/upload"
-                data = {
-                    "key": api_key,
-                    "action": "upload",
-                    "source": image_data,
-                    "format": "json"
-                }
-                response = requests.post(api_url, data=data)
-                if response.status_code == 200:
-                    json_data = response.json()
-                    if json_data["status_code"] == 200 and json_data["success"]["code"] == 200:
-                        image_url = json_data["image"]["url"]
-                        return image_url
-                return None
-            image_url = upload_image(FREEIMAGE_API_KEY)
-            if image_url is None:
-                return None
+            # 直接以 base64 data URL 发送截图：不再经图床中转，上传失败也不会静默返回 None
+            image_url = f"data:image/png;base64,{image_data}"
             client = OpenAI(api_key=OPENAI_API_KEY)
             response = client.chat.completions.create(
                 model=GPT4O,
@@ -203,7 +185,7 @@ class StockAnalyzer:
 
 def main(ticker, selected_indicators):
     analyzer = StockAnalyzer()
-    prediction = analyzer.analyze(ticker, selected_indicators=selected_indicators)
+    prediction = analyzer.analyze(ticker, selected_indicators=selected_indicators, area=infer_area(ticker))
     return prediction
 
 def run(ticker, selected_indicators):

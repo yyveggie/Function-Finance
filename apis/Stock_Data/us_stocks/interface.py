@@ -106,7 +106,7 @@ def stock_us_spot_em() -> pd.DataFrame:
     return df
 
 
-@action(name="RetrieveTimeSharingData")
+@action(name="RetrieveUSTimeSharingData")
 @handle_large_data()
 def stock_us_hist_min_em(
     symbol: str,

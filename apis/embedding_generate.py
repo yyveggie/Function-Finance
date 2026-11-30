@@ -28,7 +28,7 @@ def read_json_files(directory):
                         embeddings_dict[interface_name] = response.data[0].embedding
 
 
-read_json_files("./apis/stock_data")
+read_json_files("./apis/Stock_Data")
 
 with open("./apis/embeddings_dict.json", "w", encoding="utf-8") as f:
     json.dump(embeddings_dict, f, ensure_ascii=False, indent=4)

@@ -3,13 +3,10 @@ rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
 import os
 import numpy as np
 from openai import AsyncOpenAI
-from pinecone import Pinecone
 from sklearn.metrics.pairwise import cosine_similarity
 from config_loader import OPENAI_API_KEY, OPENAI_EMBEDDING
 
 client = AsyncOpenAI(api_key=OPENAI_API_KEY)
-key = os.environ.get("Pinecone_KEY")
-pc = Pinecone(api_key=key)
 
 async def _get_vector(text):
     response = await client.embeddings.create(
@@ -23,7 +20,9 @@ class VectorBaseSemanticMatch:
     def __init__(self, query):
         self.query = query
         self.k = 8
-        self.index = pc.Index("ufap")
+        # 只有走 Pinecone 路径时才创建客户端，避免导入本模块就要求 Pinecone_KEY
+        from pinecone import Pinecone
+        self.index = Pinecone(api_key=os.environ.get("Pinecone_KEY")).Index("ufap")
 
     async def __call__(self):
         return await self.similarity_calculate(self.query)

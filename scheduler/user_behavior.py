@@ -235,6 +235,8 @@ class BehaviorKnowledgeBase:
 
 
     def process_user_input(self, user_id: str, user_input: str):
+        # 每轮重新读取：另一个知识库可能刚写过同一个文件
+        self.knowledge_base = self.load_knowledge_base()
         self.knowledge_base.setdefault(user_id, [])
 
         messages = [HumanMessage(content=user_input)]
@@ -259,12 +261,17 @@ class BehaviorKnowledgeBase:
 
             if "tool_calls" in last_message.additional_kwargs:
                 for tool_call in last_message.additional_kwargs["tool_calls"]:
-                    action = ToolInvocation(
-                        tool=tool_call["function"]["name"],
-                        tool_input=json.loads(tool_call["function"]["arguments"]),
-                        id=tool_call["id"],
-                    )
-                    response_dict = self.tool_executor.invoke(action)
+                    # 单个工具调用参数不合法（JSON 错误、类别不在枚举里）时只跳过它，不影响同一轮的其他调用
+                    try:
+                        action = ToolInvocation(
+                            tool=tool_call["function"]["name"],
+                            tool_input=json.loads(tool_call["function"]["arguments"]),
+                            id=tool_call["id"],
+                        )
+                        response_dict = self.tool_executor.invoke(action)
+                    except Exception as e:
+                        print(f"Skipping invalid knowledge tool call: {type(e).__name__}: {e}")
+                        continue
                     if isinstance(action.tool_input, dict):
                         new_memories.append(action.tool_input)
                     else:
@@ -278,10 +285,22 @@ class BehaviorKnowledgeBase:
         if user_id not in self.knowledge_base:
             self.knowledge_base[user_id] = []
 
+        entries = self.knowledge_base[user_id]
         timestamp = time.time()
         for memory in new_memories:
-            self.knowledge_base[user_id].append(
-                {"timestamp": timestamp, **memory})  # type: ignore
+            action = str(memory.get("action", "Create"))
+            knowledge = memory.get("knowledge")
+            # Update / Delete：先删掉 knowledge_old 指向的旧记录（Delete 没给 knowledge_old 时按 knowledge 匹配）
+            if action in ("Update", "Delete"):
+                target = memory.get("knowledge_old") or (knowledge if action == "Delete" else None)
+                if target:
+                    entries[:] = [e for e in entries if e.get("knowledge") != target]
+            if action == "Delete":
+                continue
+            # Create / Update：已有完全相同的记录时不重复添加
+            if any(e.get("knowledge") == knowledge and e.get("category") == memory.get("category") for e in entries):
+                continue
+            entries.append({"timestamp": timestamp, **memory})  # type: ignore
         # 将更新后的知识库写回文件
         with open(self.knowledge_base_file, "w", encoding="utf-8") as f:
             json.dump(self.knowledge_base, f, ensure_ascii=False, indent=2)

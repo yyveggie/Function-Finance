@@ -19,7 +19,10 @@ async def run(search_keywords: str):
     results = await get_results(search_keywords)
     print(results)
     for result in results:
-        lines = result['snippet'].splitlines()
+        # 没有结果时 SearxSearchWrapper 返回 [{"Result": "No good Search Result was found"}]，没有 snippet/link
+        if 'link' not in result:
+            continue
+        lines = result.get('snippet', '').splitlines()
         context = ''.join(lines)
         output.append({
             'context': context,

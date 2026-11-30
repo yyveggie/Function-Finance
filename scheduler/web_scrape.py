@@ -72,13 +72,13 @@ class QueryProcessor:
         )
         if not response.ok:
             logger.error(f"{response.status_code} {response.text}")
-            return None
+            return []
         json_content = response.json()
         try:
             search_items = json_content["webPages"]["value"][:self.REFERENCE_NUM]
         except KeyError:
             logger.error(f"Error encountered: {json_content}")
-            return {"context": [], "url": []}
+            return []
         for item in search_items:
             result_dict = {}
             result_dict["context"] = item["snippet"]
@@ -102,7 +102,7 @@ class QueryProcessor:
         )
         if not response.ok:
             logger.error(f"{response.status_code} {response.text}")
-            return None
+            return []
         json_content = response.json()
         try:
             search_items = json_content["items"][:self.REFERENCE_NUM]
@@ -128,11 +128,19 @@ class QueryProcessor:
         return result_list
 
     async def __call__(self, search_keywords: str):
+        # Google 失败（抛异常或返回空结果，比如 key 未配置时的 4xx）时都改用 Bing
+        contexts_and_urls = []
         try:
             contexts_and_urls = await self.search_with_google(search_keywords)
-        except:
-            contexts_and_urls = await self.search_with_bing(search_keywords)
-        
+        except Exception as e:
+            logger.error(f"Google search failed: {e}")
+        if not contexts_and_urls:
+            try:
+                contexts_and_urls = await self.search_with_bing(search_keywords)
+            except Exception as e:
+                logger.error(f"Bing search failed: {e}")
+                contexts_and_urls = []
+
         if SEARCH_LEVEL == '3':
             contexts_and_urls = await embedding_rag.run(urls=[item['url'] for item in contexts_and_urls], query=search_keywords)
         elif SEARCH_LEVEL == '2':

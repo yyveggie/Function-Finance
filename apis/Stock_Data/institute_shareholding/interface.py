@@ -74,7 +74,7 @@ def stock_lhb_jgmmtj_em(
     return df
 
 
-@action(name="GetInstitutionalDailyStatistics")
+@action(name="GetDragonTigerListInstitutionalStatistics")
 @handle_large_data()
 def stock_lhb_jgstatistic_em(symbol: str = "近三月",
                              ) -> pd.DataFrame:

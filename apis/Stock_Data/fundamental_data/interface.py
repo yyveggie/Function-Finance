@@ -240,7 +240,7 @@ def stock_cash_flow_sheet_by_quarterly_em(symbol: str,
     return df
 
 
-@action(name="GetBalanceSheet")
+@action(name="GetStockBalanceSheetHistory")
 @handle_large_data()
 def stock_financial_debt_ths(symbol: str, indicator: str = "按报告期",
                              ) -> pd.DataFrame:

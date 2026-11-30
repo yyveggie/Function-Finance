@@ -18,23 +18,14 @@ import instructor
 import asyncio
 import json
 
-client = instructor.from_anthropic(AsyncAnthropic(
-    api_key=CLAUDE_API_KEY,
-))
-
-refine_llm = ChatOpenAI(
-    base_url=BASE_URL,
-    temperature=0.5,
-    model=GPT4O,
-    api_key=ZEN_API_KEY,  # type: ignore
-)
+MAX_ORCHESTRATION_ROUNDS = 5
 
 import enum
 from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
 class AllowedGroups(str, enum.Enum):
-    TECHNICAL_ANALYSIS_GROUP = "Technical analysis group"
+    # 只列出 sub_group() 真正能调度的小组（原来的 "Technical analysis group" 没有对应实现）
     BEHAVIOR_ANALYSIS_GROUP = "Behavior analysis group"
     MACRO_FINANCIAL_ANALYSIS_GROUP = "Macro financial analysis group"
     MESO_FINANCIAL_ANALYSIS_GROUP = "Meso financial analysis group"
@@ -58,7 +49,16 @@ class TaskOrchestrator:
     def __init__(self, objective):
         self.objective = objective
         self.console = Console()
-        
+        # 异步客户端在每次运行时新建：每次 run 都在新的事件循环里执行，
+        # 复用模块级客户端会在第二次调用时报 "Event loop is closed"
+        self.client = instructor.from_anthropic(AsyncAnthropic(api_key=CLAUDE_API_KEY))
+        self.refine_llm = ChatOpenAI(
+            base_url=BASE_URL,
+            temperature=0.5,
+            model=GPT4O,
+            api_key=ZEN_API_KEY,  # type: ignore
+        )
+
         if TOPIC.lower() == "stock":
             self.groups = {
                 "Behavior analysis group": "Utilizes user data from social networks for behavioral, psychological, and sentiment analysis of a specific stock.",
@@ -78,7 +78,7 @@ class TaskOrchestrator:
         previous_results_text = "\n".join(
             previous_results) if previous_results else "None"
 
-        opus_response = await client.chat.completions.create(
+        opus_response = await self.client.chat.completions.create(
             model=CLAUDE_OPUS,
             max_tokens=300,
             response_model=OrchestratorOutput,
@@ -130,23 +130,22 @@ class TaskOrchestrator:
     async def sub_group(self, group, query):
         try:
             if group == "Behavior analysis group":
-                from scheduler.full_analysis_groups import behavior_analysis_group
-                print('calling behavior analysis group...')
-                response_text = behavior_analysis_group.run(query)
+                from scheduler.full_analysis_groups import behavior_analysis_group as group_module
             elif group == "Macro financial analysis group":
-                from scheduler.full_analysis_groups import macro_financial_analysis_group
-                print('calling macro financial analysis group...')
-                response_text = macro_financial_analysis_group.run(query)
+                from scheduler.full_analysis_groups import macro_financial_analysis_group as group_module
             elif group == "Meso financial analysis group":
-                from scheduler.full_analysis_groups import meso_financial_analysis_group
-                print('calling meso financial analysis group...')
-                response_text = meso_financial_analysis_group.run(query)
+                from scheduler.full_analysis_groups import meso_financial_analysis_group as group_module
             elif group == "Micro financial analysis group":
-                from scheduler.full_analysis_groups import micro_financial_analysis_group
-                print('calling micro financial analysis group...')
-                response_text = micro_financial_analysis_group.run(query)
+                from scheduler.full_analysis_groups import micro_financial_analysis_group as group_module
             else:
-                return f"[bold red]Parsing of subgroups failed:{group}[/bold red]"
+                self.console.print(f"[bold red]Parsing of subgroups failed: {group}[/bold red]")
+                return None
+            print(f'calling {group.lower()}...')
+            # 小组的工具内部会调用 asyncio.run()，必须放到没有事件循环的线程里执行
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, group_module.run, query)
+            # crew.kickoff() 返回的可能是 CrewOutput / dict / pydantic 对象，统一转成文本
+            response_text = str(result)
 
             self.console.print(Panel(response_text, title=f"[bold blue]{group} Result[/bold blue]",
                       title_align="left", border_style="blue", subtitle="Task completed, sending result to orchestrator 👇"))
@@ -164,7 +163,8 @@ class TaskOrchestrator:
                         sub_task_results) + "\n\nPlease review and refine the sub-task results into a cohesive final output. add any missing information or details as needed. When working on code projects make sure to include the code implementation by file."
                 ),
             ]
-            response_text = await refine_llm.agenerate([messages[0]]).strip()
+            result = await self.refine_llm.ainvoke(messages)
+            response_text = result.content.strip()
             self.console.print(Panel(
                 response_text, title="[bold green]Final Output[/bold green]", title_align="left", border_style="green"))
             return response_text
@@ -176,7 +176,7 @@ class TaskOrchestrator:
         task_exchanges = []
         sub_tasks = []
 
-        while True:
+        for _ in range(MAX_ORCHESTRATION_ROUNDS):
             # Call orchestrator to break down the objective into the next sub-task or provide the final output
             previous_results = [result for _, result in task_exchanges]
             opus_result, group, sub_query = await self.orchestrator(previous_results)
@@ -197,13 +197,16 @@ class TaskOrchestrator:
 
         # Call orchestrator to refine the results into the final output
         final_output = await self.opus_refine([result for _, result in task_exchanges])
+        if final_output is None:
+            # 精炼失败时退回各小组的原始结果，而不是把 None 交给 Panel（会抛 NotRenderableError）
+            final_output = "\n\n".join(result for _, result in task_exchanges) or "No sub-group produced a result."
 
         self.console.print(Panel(final_output, title="[bold green]Objective Achieved[/bold green]", title_align="left", border_style="green"))
         return final_output
 
 async def run(objective):
     orchestrator = TaskOrchestrator(objective)
-    await orchestrator()
+    return await orchestrator()
 
 if __name__ == "__main__":
     objective = input("请输入您想分析的目标:")

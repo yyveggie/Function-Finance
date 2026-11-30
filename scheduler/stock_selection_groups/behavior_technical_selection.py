@@ -22,6 +22,8 @@ from config_loader import (
     GPT4O
 )
 import time
+import os
+import datetime
 
 haiku = ChatAnthropic(
     model_name=CLAUDE_HAIKU,
@@ -73,16 +75,30 @@ gpt4o = ChatOpenAI(
     api_key=OPENAI_API_KEY,
 )
 
-financial_indicators_tool = FileReadTool("./BABA_results.json")
-
 class Output(BaseModel):
     recommendations: list[dict] = Field(description='A list containing three dictionaries, giving the final confidence level and reason for each recommendation.')
 
+def _next_month() -> str:
+    today = datetime.date.today()
+    year, month = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
+    return f"{year}-{month}"
+
+def _analysis_tools(stock):
+    # 只有存在该股票自己的指标文件（如 ./AAPL_results.json）时才提供读文件工具，
+    # 避免所有股票都读到同一份 BABA 数据
+    tools = vision_tools.tools()
+    results_file = f"./{stock}_results.json"
+    if os.path.exists(results_file):
+        tools = [FileReadTool(results_file)] + tools
+    return tools
+
 def behavior_technical_group(stock):
+    next_month = _next_month()
+    analysis_tools = _analysis_tools(stock)
     behavioral_financial_analysis_agent = Agent(
             role="行为金融分析师",
             goal="根据金融数据或指标分析市场心理",
-            tools=[financial_indicators_tool] + vision_tools.tools(),
+            tools=analysis_tools,
             backstory=dedent(
                 f'''
                 你是最好的股市行为分析师。你从不关注技术分析或基本面分析，而是相信了解市场心理可以做出更好的预测。无论给你什么财务数据或指标，你只会从行为金融学和行为心理学理论的角度进行解读和预测。
@@ -100,7 +116,7 @@ def behavior_technical_group(stock):
     technical_financial_analysis_agent = Agent(
             role="技术金融分析师",
             goal="基于金融数据或指标进行技术分析",
-            tools=[financial_indicators_tool] + vision_tools.tools(),
+            tools=analysis_tools,
             backstory=dedent(
                 f"""
                 你是最好的股票技术分析师。你从不关注行为分析或基本面分析，而是认为可以只通过技术分析做出预测。无论给你什么金融数据或指标，你都只会从技术分析的角度进行解读和预测。
@@ -134,7 +150,7 @@ def behavior_technical_group(stock):
     behavioral_financial_analysis_task = Task(
         description=dedent(
             f"""\
-                与‘技术金融分析师’辩论，根据工具给定的{stock}股票金融数据和指标，仔细思考其中的行为金融原理/心理学原理，给出你对于这只股票在下个月（2024-6）的操作观点（持有，抛售还是购买），并给出对应的置信度和理由。
+                与‘技术金融分析师’辩论，根据工具给定的{stock}股票金融数据和指标，仔细思考其中的行为金融原理/心理学原理，给出你对于这只股票在下个月（{next_month}）的操作观点（持有，抛售还是购买），并给出对应的置信度和理由。
             """
         ),
         expected_output="提供“抛售”、“购买”和“持有”的建议以及信心水平和理由",
@@ -147,7 +163,7 @@ def behavior_technical_group(stock):
     technical_financial_analysis_task = Task(
         description=dedent(
             f"""\
-                与'行为金融分析师'辩论，根据工具给定的{stock}股票金融数据和指标，仔细思考其中的技术分析原理，给出你对于这只股票在下个月（2024-6）的操作观点（持有，抛售还是购买），并给出对应的置信度和理由。
+                与'行为金融分析师'辩论，根据工具给定的{stock}股票金融数据和指标，仔细思考其中的技术分析原理，给出你对于这只股票在下个月（{next_month}）的操作观点（持有，抛售还是购买），并给出对应的置信度和理由。
             """
         ),
         expected_output="提供'抛售'、'购买'和'持有'的建议以及信心水平和理由",
@@ -168,7 +184,8 @@ def behavior_technical_group(stock):
         ),
         expected_output="提供最终的'抛售'，'购买'和'持有'的建议以及相应的信心水平和理由",
         # output_pydantic=Output,
-        async_execution=True,
+        # 最后一个任务必须同步执行，否则 kickoff() 可能在它完成前就返回空结果
+        async_execution=False,
         agent=best_financial_agent,
         output_file=f"./output/best_financial_{time.time()}.md",
     )

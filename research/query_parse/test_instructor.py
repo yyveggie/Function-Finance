@@ -375,7 +375,7 @@ def process_query(query, value1, subvalue1, value2, value3, value4, value5, valu
         "company_en": user.company_en,
         "companies_en": user.companies_en,
         "company_cn": user.company_cn,
-        "companies_en": user.companies_cn,
+        "companies_cn": user.companies_cn,
         "listing_exchange": user.listing_exchange,
         "ticker": user.ticker,
         "start_date": user.start_date,

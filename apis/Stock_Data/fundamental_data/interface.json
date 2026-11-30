@@ -609,7 +609,7 @@
     {
         "interface_name": "stock_lhb_ggtj_sina",
         "description": "Get statistical data of individual stocks listed on the Dragon and Tiger list within a specified date range",
-        "data_type": "Investor Sentiment and Behavior, Market Indices and Sentiment Dataa, Insider Trading and Shareholding Patterns",
+        "data_type": "Investor Sentiment and Behavior, Market Indices and Sentiment Data, Insider Trading and Shareholding Patterns",
         "specific_or_all": "Nonspecific",
         "frequency": "-",
         "additional_keywords": [
