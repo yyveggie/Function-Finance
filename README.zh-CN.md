@@ -1,4 +1,9 @@
-<h1 align="center">FunctionFinance (Ei)</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/title-dark.svg">
+    <img src="assets/title-light.svg" alt="FunctionFinance (Ei)" width="100%">
+  </picture>
+</p>
 
 <p align="center">
   <a href="README.md">English</a> · <b>简体中文</b>
@@ -96,6 +101,7 @@ FunctionFinance/
 ├── config_loader.py       # 从 config.ini 读取 API Key 和模型名
 ├── config.py              # 爬虫共用的查询解析配置
 ├── config.ini             # 本地密钥（已被 git 忽略）
+├── assets/                # README 标题图（浅色 / 深色主题）
 │
 ├── scheduler/             # Agent 的各个工具：预测、数据获取、研报、选股
 ├── apis/                  # 数据函数目录（AkShare 封装 + interface.json 元数据）
