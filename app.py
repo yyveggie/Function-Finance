@@ -13,7 +13,7 @@ with warnings.catch_warnings():
     import rootutils
     rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
     from config_loader import BASE_URL, GPT4O, GPT35, OPENAI_API_KEY, ZEN_API_KEY, OPENAI_EMBEDDING
-    from scheduler import data_acquisition, report_analysis, stock_selection, trend_forecast
+    from scheduler import data_acquisition, report_analysis, stock_selection, trend_forecast, supervisor
     from scheduler.user_profile import FinancialKnowledgeBase
     from scheduler.user_behavior import BehaviorKnowledgeBase
     from langchain_core.callbacks import CallbackManagerForToolRun
@@ -156,7 +156,24 @@ class Report_Analysis(BaseTool):
         print(" ", "query:", query, "|", "macroeconomic_analysis:", macroeconomic_analysis, "|", "industry_analysis:", industry_analysis, "|", "stock_analysis:", stock_analysis, "|", "auto_full_analysis:", auto_full_analysis)
         return report_analysis.run(query=query, macroeconomic_analysis=macroeconomic_analysis, industry_analysis=industry_analysis, stock_analysis=stock_analysis, auto_full_analysis=auto_full_analysis, user_knowledge=user_knowledge) # type: ignore
 
-tools = [Trend_Forecast(), Report_Analysis(), Data_Acquisition(), Stock_Selection()]
+class Research_Team(BaseTool):
+    name: str = "research_team"
+    description: str = (
+        "A hierarchical multi-agent research team: a supervisor directs a research team (web search, news, web pages, "
+        "market and financial data) and a writing team (charts and a Markdown report saved to a file). Use it for open-ended "
+        "research tasks that need several sources combined into a written report or document, e.g. '调研宁德时代最近的新闻和股价，"
+        "画走势图并写一份报告', or when the user asks for a research team / supervisor. Do not use it for simple data lookups "
+        "(use data_acquisition) or standard macro / industry / single-stock analysis (use report_analysis)."
+    )
+    class ArgsSchema(BaseModel):
+        task: str = Field(..., description="The complete research task, including what the final report should cover, in the user's language")
+    args_schema: Type[BaseModel] = ArgsSchema
+    def _run(self, task: str, run_manager: Optional[CallbackManagerForToolRun] = None) -> str:
+        print("calling research team (supervisor)...", end="|")
+        print(" ", "task:", task)
+        return supervisor.run(task)
+
+tools = [Trend_Forecast(), Report_Analysis(), Data_Acquisition(), Stock_Selection(), Research_Team()]
 tool_executor = ToolExecutor(tools=tools)
 
 # 使用 tools 形式的函数调用（旧的 functions 参数在 Gemini 等模型上会以 tool_calls 返回，导致工具永远不被执行）
@@ -238,8 +255,15 @@ def handle_conversation(user_input, state):
                             f"Here is the result returned by the {message.name} tool: {message.content}\n"
                             "Please analyze and summarize the information for the user."
                         )
-                        ai_response = main_llm.invoke(ai_input)
-                        response_messages.append(ai_response.content)
+                        try:
+                            ai_response = main_llm.invoke(ai_input)
+                            response_messages.append(ai_response.content)
+                        except Exception as e:
+                            # 总结失败时（如网络中断）至少把工具的原始结果交给用户，例如研究团队的报告和文件路径
+                            response_messages.append(
+                                f"⚠️ 总结结果时调用模型失败（{type(e).__name__}: {e}），以下是工具返回的原始结果：\n\n"
+                                + str(message.content)[:4000]
+                            )
                     if isinstance(message, AIMessage) and message.content:
                         response_messages.append(message.content)
     state["messages"] = state["messages"][:1]  # 只保留 system_message

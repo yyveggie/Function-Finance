@@ -45,6 +45,7 @@ calling data_acquisition...|  query: Alibaba latest news | latest_news: True | .
 | **Report analysis** | Macro, industry and single-stock reports written by CrewAI teams of specialist analyst agents; complex objectives are broken down by an orchestrator and dispatched to the right team. |
 | **Trend forecast** | Captures a live price chart and has a vision model read it from a technical or behavioral-finance angle, returning buy / hold / sell with a confidence level. |
 | **Stock selection** | Two decision modes: a senior agent weighing two experts' views, or two analyst agents debating until they reach consensus. |
+| **Research team** | A hierarchical multi-agent team in the supervisor pattern: a top supervisor directs a research team (web search, news, web pages, market data) and a writing team (charts and a Markdown report). The report and charts are saved under `output/supervisor/`. |
 | **Long-term memory** | Builds a profile of each user (financial attributes and behavioral biases) across conversations and tailors answers to it. |
 
 ## Tech stack

@@ -9,5 +9,8 @@ from config_loader import GPT4O, OPENAI_API_KEY
 
 
 def gateway_chat(temperature: float = 0.5, **kwargs) -> ChatOpenAI:
-    # base_url 来自 config_loader 导出的 OPENAI_BASE_URL 环境变量
+    # base_url 来自 config_loader 导出的 OPENAI_BASE_URL 环境变量。
+    # 单次请求最多等 120 秒（默认是 600 秒），网络卡住时尽快失败并由客户端自动重试
+    kwargs.setdefault("timeout", 120)
+    kwargs.setdefault("max_retries", 2)
     return ChatOpenAI(model=GPT4O, api_key=OPENAI_API_KEY, temperature=temperature, **kwargs)  # type: ignore

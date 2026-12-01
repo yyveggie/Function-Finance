@@ -1,563 +1,465 @@
+"""层级式多智能体研究团队（监督者模式，LangGraph hierarchical agent teams）。
+
+    总监督者
+    ├── ResearchTeam（组长 + Searcher / WebScraper / DataAnalyst）
+    └── WritingTeam （组长 + NoteTaker / DocWriter / ChartGenerator）
+
+每个监督者用结构化输出选择下一个执行者或 FINISH；组员是带工具的 tools 智能体。
+大纲、报告、图表保存在 output/supervisor/<运行时间>/，run() 返回最终报告和文件列表。
+
+与原教程版的区别：
+- 研究组原依赖的 crawler_classifier.crawler_function_calling 已不存在，改用项目现有能力：
+  DuckDuckGo 网页搜索、东方财富 + DuckDuckGo 新闻、网页正文提取、267 个数据接口查询。
+- 原图表组让模型写 Python 代码并在本机执行（PythonREPL）。研究组会把网页内容读进上下文，
+  网页中的指令可能诱导模型写出恶意代码，因此改为只接收数据、只能画折线图/柱状图的固定工具。
+- 函数调用从旧的 functions 改为 tools（Gemini 等模型不返回 function_call）。
+"""
 import rootutils
 rootutils.setup_root(__file__, indicator=".project-root", pythonpath=True)
-from typing import Annotated, Any, Dict, List, Optional, Tuple, Union, Sequence, TypedDict
-import operator
+import asyncio
+import concurrent.futures
 import functools
-from langchain_experimental.utilities import PythonREPL
-from crawler_classifier.crawler_function_calling import Scraper
-from langchain_community.document_loaders import WebBaseLoader
-from langchain_community.tools.tavily_search import TavilySearchResults
-from langchain_core.tools import tool
-from langchain_openai import ChatOpenAI
-from langgraph.graph import StateGraph, END
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain.output_parsers.openai_functions import JsonOutputFunctionsParser
-from langchain_core.messages import BaseMessage, HumanMessage
-from langchain.agents import AgentExecutor, create_openai_tools_agent, create_openai_functions_agent
-from duckduckgo_search import DDGS
-from tempfile import TemporaryDirectory
-from pathlib import Path
+import operator
 import os
-# Set environment variables
-os.environ["LANGCHAIN_TRACING_V2"] = "false"
-Tavily_API_KEY = os.environ.get('Tavily_API_KEY')
-os.environ["LANGCHAIN_PROJECT"] = "LangGraph Research Agents"
+import traceback
+from datetime import datetime
+from pathlib import Path
+from typing import Annotated, List, Optional, TypedDict
+
+from langchain.agents import AgentExecutor, create_openai_tools_agent
+from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
+from langgraph.graph import END, StateGraph
+
+from scheduler.llm import gateway_chat
+
+OUTPUT_ROOT = Path(__file__).resolve().parents[1] / "output" / "supervisor"
+TOP_RECURSION_LIMIT = 30      # 总监督者层面的最大步数
+TEAM_RECURSION_LIMIT = 20     # 每次进入一个小组时，组内的最大步数
+WORKER_MAX_ITERATIONS = 6     # 每个组员一次最多调用几轮工具
+TOOL_OUTPUT_LIMIT = 6000      # 单次工具返回给模型的最大字符数
+MAX_CALLS_PER_WORKER = 2      # 一次小组任务中，同一组员（或同一小组）最多被派活几次，防止监督者原地打转
+HANDOFF_LIMIT = 20000         # 交给下一个小组的上下文最大字符数
 
 
-class Supervisor():
-    def __init__(self, llm):
+def _truncate(text, limit: int = TOOL_OUTPUT_LIMIT) -> str:
+    text = str(text)
+    return text if len(text) <= limit else text[:limit] + f"\n...[truncated, {len(text)} chars in total]"
+
+
+def _run_async(coro):
+    """在同步工具里运行协程：当前线程已有事件循环时放到新线程里跑。"""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+# ---------------------------------------------------------------- 研究组工具
+@tool
+def web_search(query: str) -> str:
+    """Search the web with DuckDuckGo. Returns the titles, URLs and snippets of the top results."""
+    try:
+        from ddgs import DDGS
+        results = DDGS().text(query, max_results=8) or []
+    except Exception as e:
+        return f"Web search failed: {type(e).__name__}: {e}"
+    if not results:
+        return "No results."
+    return _truncate("\n\n".join(
+        f"[{i}] {r.get('title', '')}\n{r.get('href', '')}\n{r.get('body', '')}" for i, r in enumerate(results, 1)
+    ))
+
+
+@tool
+def latest_news(keyword: str) -> str:
+    """Get the latest financial news about a company, stock code or topic (Eastmoney + DuckDuckGo News), e.g. '阿里巴巴'."""
+    try:
+        from scheduler import web_scrape
+        return _truncate(_run_async(web_scrape.run(keyword)))
+    except Exception as e:
+        return f"News search failed: {type(e).__name__}: {e}"
+
+
+@tool
+def scrape_webpage(url: str) -> str:
+    """Download a web page and return its main text. Use it on URLs found by web_search or latest_news."""
+    try:
+        from trafilatura import extract, fetch_url
+        html = fetch_url(url)
+        text = extract(html) if html else None
+    except Exception as e:
+        return f"Failed to read {url}: {type(e).__name__}: {e}"
+    return _truncate(text) if text else f"Could not extract text from {url}"
+
+
+@tool
+def financial_data(query: str) -> str:
+    """Query structured market and financial data for A-share, Hong Kong and US stocks in natural language:
+    historical prices, financial statements, shareholders, fund flows, margin trading, etc.
+    Example: '贵州茅台（600519）最近一个月的日线行情'."""
+    try:
+        from scheduler import historical_data_retrieval
+        return _truncate(_run_async(historical_data_retrieval.run(query)))
+    except Exception as e:
+        return f"Financial data query failed: {type(e).__name__}: {e}"
+
+
+# ---------------------------------------------------------------- 写作组工具（限定在本次运行的目录内）
+def _writing_tools(workdir: Path):
+    root = workdir.resolve()
+
+    def resolve(file_name: str) -> Path:
+        path = (root / file_name).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError(f"file_name must stay inside the working directory: {file_name}")
+        return path
+
+    @tool
+    def create_outline(
+        points: Annotated[List[str], "List of main points or sections."],
+        file_name: Annotated[str, "File name for the outline, e.g. 'outline.md'."],
+    ) -> str:
+        """Create and save an outline."""
+        try:
+            resolve(file_name).write_text("".join(f"{i}. {p}\n" for i, p in enumerate(points, 1)), encoding="utf-8")
+            return f"Outline saved to {file_name}"
+        except Exception as e:
+            return f"Error: {e}"
+
+    @tool
+    def read_document(
+        file_name: Annotated[str, "Name of the file to read."],
+        start: Annotated[Optional[int], "The start line. Default is 0."] = None,
+        end: Annotated[Optional[int], "The end line. Default is the end of the file."] = None,
+    ) -> str:
+        """Read the specified document."""
+        try:
+            lines = resolve(file_name).read_text(encoding="utf-8").splitlines()
+            return _truncate("\n".join(lines[start or 0:end]))
+        except Exception as e:
+            return f"Error: {e}"
+
+    @tool
+    def write_document(
+        content: Annotated[str, "Text content to be written into the document."],
+        file_name: Annotated[str, "File name for the document, e.g. 'report.md'."],
+    ) -> str:
+        """Create and save a text document (Markdown recommended)."""
+        try:
+            resolve(file_name).write_text(content, encoding="utf-8")
+            return f"Document saved to {file_name}"
+        except Exception as e:
+            return f"Error: {e}"
+
+    @tool
+    def edit_document(
+        file_name: Annotated[str, "Name of the document to be edited."],
+        line_numbers: Annotated[List[int], "1-indexed line numbers where each text is inserted."],
+        texts: Annotated[List[str], "Texts to insert; texts[i] is inserted at line_numbers[i]."],
+    ) -> str:
+        """Edit a document by inserting text at specific line numbers."""
+        try:
+            if len(line_numbers) != len(texts):
+                return "Error: line_numbers and texts must have the same length."
+            path = resolve(file_name)
+            lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+            for line_number, text in sorted(zip(line_numbers, texts), reverse=True):
+                if not 1 <= line_number <= len(lines) + 1:
+                    return f"Error: line number {line_number} is out of range."
+                lines.insert(line_number - 1, text + "\n")
+            path.write_text("".join(lines), encoding="utf-8")
+            return f"Document edited and saved to {file_name}"
+        except Exception as e:
+            return f"Error: {e}"
+
+    @tool
+    def plot_chart(
+        title: Annotated[str, "Chart title."],
+        labels: Annotated[List[str], "X-axis labels, e.g. dates."],
+        series_names: Annotated[List[str], "Name of each data series."],
+        series_values: Annotated[List[List[float]], "Values of each series; each list has the same length as labels."],
+        file_name: Annotated[str, "PNG file name, e.g. 'price_trend.png'."],
+        kind: Annotated[str, "'line' or 'bar'."] = "line",
+    ) -> str:
+        """Draw a line or bar chart from numeric data and save it as a PNG image in the working directory."""
+        try:
+            if len(series_names) != len(series_values) or any(len(v) != len(labels) for v in series_values):
+                return "Error: series_names/series_values/labels lengths do not match."
+            import matplotlib
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+            plt.rcParams["font.sans-serif"] = ["PingFang SC", "Hiragino Sans GB", "Heiti SC", "STHeiti",
+                                               "Arial Unicode MS", "Noto Sans CJK SC", "SimHei", "DejaVu Sans"]
+            plt.rcParams["axes.unicode_minus"] = False
+            path = resolve(file_name if file_name.lower().endswith(".png") else file_name + ".png")
+            fig, ax = plt.subplots(figsize=(10, 5))
+            x = range(len(labels))
+            if kind == "bar":
+                width = 0.8 / max(len(series_values), 1)
+                for i, (name, values) in enumerate(zip(series_names, series_values)):
+                    ax.bar([xi + i * width for xi in x], values, width=width, label=name)
+            else:
+                for name, values in zip(series_names, series_values):
+                    ax.plot(list(x), values, marker="o", markersize=3, label=name)
+            step = max(1, len(labels) // 12)
+            ax.set_xticks(list(x)[::step])
+            ax.set_xticklabels(labels[::step], rotation=45, ha="right")
+            ax.set_title(title)
+            ax.grid(alpha=0.3)
+            if len(series_names) > 1:
+                ax.legend()
+            fig.tight_layout()
+            fig.savefig(path, dpi=150)
+            plt.close(fig)
+            return f"Chart saved to {path.name}"
+        except Exception as e:
+            return f"Error: {e}"
+
+    return create_outline, read_document, write_document, edit_document, plot_chart
+
+
+# ---------------------------------------------------------------- 构件：组员、监督者
+def _create_worker(llm, tools: list, system_prompt: str) -> AgentExecutor:
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", system_prompt
+         + "\nWork autonomously according to your specialty, using the tools available to you."
+         " Do not ask for clarification. Your teammates (and other teams) work on the same task with their own specialties."
+         " When you finish, reply with a concise summary of what you found or produced."
+         f" Today is {datetime.now():%Y-%m-%d}; resolve relative dates and missing years against it."),
+        MessagesPlaceholder(variable_name="messages"),
+        MessagesPlaceholder(variable_name="agent_scratchpad"),
+    ])
+    agent = create_openai_tools_agent(llm, tools, prompt)
+    return AgentExecutor(agent=agent, tools=tools, max_iterations=WORKER_MAX_ITERATIONS, handle_parsing_errors=True)
+
+
+def _worker_node(state, agent, name: str, log: Optional[list] = None):
+    print(f"  [research_team] {name} is working...")
+    try:
+        output = agent.invoke(state)["output"]
+    except Exception as e:
+        output = f"{name} failed: {type(e).__name__}: {e}"
+    # 内容里写明发言人：网关转发给模型时可能丢掉 name 字段，监督者会分不清是谁做了什么
+    message = HumanMessage(content=f"[{name}] {output}", name=name)
+    if log is not None:
+        log.append(message)  # 组内出错或超出步数时，已完成的成果仍保存在 log 里
+    return {"messages": [message]}
+
+
+def _create_supervisor(llm, system_prompt: str, members: dict, prelude=None, log: Optional[list] = None):
+    """LLM 路由：用结构化输出选择下一个执行者或 FINISH。
+
+    members: {名称: 职责说明}。同一执行者被派活达到 MAX_CALLS_PER_WORKER 次后不再选它；
+    路由调用本身失败（如网络故障）时记录错误并结束，而不是让整个流程崩溃。
+    """
+    names = list(members)
+    options = ["FINISH"] + names
+    route_schema = {
+        "title": "route",
+        "description": "Select the next worker to act, or FINISH when the task is done.",
+        "type": "object",
+        "properties": {"next": {"type": "string", "enum": options}},
+        "required": ["next"],
+    }
+    roster = "\n".join(f"- {n}: {d}" for n, d in members.items())
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", system_prompt),
+        MessagesPlaceholder(variable_name="messages"),
+        ("system",
+         "Given the conversation above (each worker's reply starts with [its name]), who should act next?"
+         " Or should we FINISH? Select one of: {options}."
+         " Pick a worker only for its own specialty, and never pick a worker whose part is already done."),
+    ]).partial(options=str(options), team_members=roster)
+    chain = prompt | llm.with_structured_output(route_schema)
+
+    def node(state):
+        view = prelude(state) if prelude else state
+        try:
+            output = chain.invoke(view)
+            choice = output.get("next") if isinstance(output, dict) else None
+        except Exception as e:
+            print(f"  [research_team] supervisor routing failed: {type(e).__name__}: {e}")
+            note = HumanMessage(content=f"[supervisor] routing failed: {type(e).__name__}: {e}", name="supervisor")
+            if log is not None:
+                log.append(note)
+            return {"next": "FINISH", "messages": [note]}
+        calls = {n: sum(1 for m in state["messages"] if getattr(m, "name", None) == n) for n in names}
+        if choice not in options or (choice != "FINISH" and calls[choice] >= MAX_CALLS_PER_WORKER):
+            choice = "FINISH"
+        return {"next": choice}
+
+    return node
+
+
+class TeamState(TypedDict):
+    messages: Annotated[List[BaseMessage], operator.add]
+    team_members: str
+    next: str
+    current_files: str
+
+
+def _team_graph(llm, supervisor_prompt: str, workers: dict, prelude=None, log: Optional[list] = None):
+    """workers: {名称: (职责说明, 工具列表, 系统提示)}；prelude 在组员和组长工作前补充状态（如当前文件列表）。"""
+    graph = StateGraph(TeamState)
+    for name, (_, tools, prompt) in workers.items():
+        agent = _create_worker(llm, tools, prompt)
+        if prelude is not None:
+            agent = RunnableLambda(prelude) | agent
+        graph.add_node(name, functools.partial(_worker_node, agent=agent, name=name, log=log))
+        graph.add_edge(name, "supervisor")
+    roles = {name: description for name, (description, _, _) in workers.items()}
+    graph.add_node("supervisor", _create_supervisor(llm, supervisor_prompt, roles, prelude=prelude, log=log))
+    graph.add_conditional_edges("supervisor", lambda s: s["next"], {**{n: n for n in workers}, "FINISH": END})
+    graph.set_entry_point("supervisor")
+    return graph.compile()
+
+
+# ---------------------------------------------------------------- 组装两层图并运行
+def run(task: str, llm=None) -> str:
+    llm = llm or gateway_chat(temperature=0.3)
+    workdir = OUTPUT_ROOT / datetime.now().strftime("%Y%m%d-%H%M%S")
+    workdir.mkdir(parents=True, exist_ok=True)
+    create_outline, read_document, write_document, edit_document, plot_chart = _writing_tools(workdir)
+
+    def current_files(state):
+        files = sorted(p.name for p in workdir.iterdir() if p.is_file())
+        listing = "\n".join(f" - {f}" for f in files) if files else "No files written yet."
+        return {**state, "current_files": listing}
+
+    research_log, writing_log = [], []
+    research_team = _team_graph(
+        llm,
+        "You are a supervisor managing a financial research team. Workers:\n{team_members}\n"
+        "Given the request, respond with the worker to act next. Each worker will perform a task and respond"
+        " with their results and status. Respond with FINISH once the request has been researched well enough"
+        " to write a report.",
+        {
+            "Searcher": ("finds up-to-date information with web search and the latest financial news",
+                         [web_search, latest_news],
+                         "You are a research assistant who finds up-to-date information using web search and financial news."),
+            "WebScraper": ("reads specific web pages (URLs found by teammates) for detailed facts and figures",
+                           [scrape_webpage],
+                           "You read specific web pages (URLs found by your teammates) to extract detailed facts and figures."),
+            "DataAnalyst": ("retrieves structured market and financial data: prices, statements, shareholders, fund flows",
+                            [financial_data],
+                            "You retrieve structured market and financial data (prices, financial statements, shareholders,"
+                            " fund flows) for the companies in the request and summarize the key numbers."),
+        },
+        log=research_log,
+    )
+    writing_team = _team_graph(
+        llm,
+        "You are a supervisor managing a report-writing team. Workers:\n{team_members}\n"
+        "Files currently in the working directory:\n{current_files}\n"
+        "Given the request and the research findings, respond with the worker to act next. A good order is:"
+        " ChartGenerator if there are numeric series worth plotting, then DocWriter to write the report file."
+        " Respond with FINISH once a report (.md) file exists.",
+        {
+            "NoteTaker": ("writes an outline of the report (optional, for long reports)",
+                          [create_outline, read_document],
+                          "You are a senior researcher who writes the outline of the report.\n"
+                          "Files currently in the working directory:\n{current_files}"),
+            "DocWriter": ("writes the final Markdown report to a .md file",
+                          [write_document, edit_document, read_document],
+                          "You are an expert writer producing a well-structured Markdown research report from the"
+                          " research findings in the conversation, in the same language as the original request."
+                          " You MUST save the report with write_document (e.g. 'report.md'); replying with the text alone"
+                          " does not count. Cite sources (URLs) where you use them, and embed existing chart files"
+                          " with Markdown image syntax, e.g. ![title](chart.png).\n"
+                          "Files currently in the working directory:\n{current_files}"),
+            "ChartGenerator": ("draws line/bar charts (PNG) from numeric data in the findings",
+                               [plot_chart, read_document],
+                               "You are a data-visualization expert. Draw charts from numeric series in the findings"
+                               " (e.g. prices over time) with plot_chart, then reply with the chart file names."
+                               " Only draw charts; do not write the report text, DocWriter does that.\n"
+                               "Files currently in the working directory:\n{current_files}"),
+        },
+        prelude=current_files,
+        log=writing_log,
+    )
+
+    def team_node(team, team_name: str, log: list):
+        def node(state):
+            print(f"[research_team] {team_name} started")
+            handoff = _truncate("\n\n".join(m.content for m in state["messages"]), HANDOFF_LIMIT)
+            log.clear()
+            try:
+                team.invoke(
+                    {"messages": [HumanMessage(content=handoff)], "team_members": "", "next": "", "current_files": ""},
+                    {"recursion_limit": TEAM_RECURSION_LIMIT},
+                )
+            except Exception as e:
+                if os.environ.get("FF_DEBUG"):
+                    traceback.print_exc()
+                log.append(HumanMessage(content=f"{team_name} stopped early: {type(e).__name__}: {e}"))
+            collected = list(log)
+            findings = "\n\n".join(m.content for m in collected) or "(no output)"
+            return {"messages": [HumanMessage(content=f"[{team_name}]\n{findings}", name=team_name)]}
+        return node
+
+    class State(TypedDict):
+        messages: Annotated[List[BaseMessage], operator.add]
+        next: str
+
+    top = StateGraph(State)
+    top.add_node("ResearchTeam", team_node(research_team, "ResearchTeam", research_log))
+    top.add_node("WritingTeam", team_node(writing_team, "WritingTeam", writing_log))
+    top.add_node("supervisor", _create_supervisor(
+        llm,
+        "You are the supervisor of a financial research project. Teams:\n{team_members}\n"
+        "Files currently in the working directory:\n{current_files}\n"
+        "Let ResearchTeam gather information and data first (skip it if the request already provides all the"
+        " material), then let WritingTeam write the final report to a file. Respond with FINISH once a report"
+        " (.md) file exists.",
+        {"ResearchTeam": "searches the web and news, reads pages and pulls market/financial data",
+         "WritingTeam": "draws charts and writes the final Markdown report file"},
+        prelude=current_files,
+    ))
+    top.add_edge("ResearchTeam", "supervisor")
+    top.add_edge("WritingTeam", "supervisor")
+    top.add_conditional_edges("supervisor", lambda s: s["next"],
+                              {"ResearchTeam": "ResearchTeam", "WritingTeam": "WritingTeam", "FINISH": END})
+    top.set_entry_point("supervisor")
+    graph = top.compile()
+
+    messages: List[BaseMessage] = [HumanMessage(content=task)]
+    try:
+        for step in graph.stream({"messages": [HumanMessage(content=task)], "next": ""},
+                                 {"recursion_limit": TOP_RECURSION_LIMIT}):
+            for node, update in step.items():
+                if node == "supervisor" and update:
+                    print(f"[research_team] supervisor -> {update.get('next')}")
+                if update and update.get("messages"):
+                    messages += update["messages"]
+    except Exception as e:
+        messages.append(HumanMessage(content=f"Supervisor stopped early: {type(e).__name__}: {e}"))
+
+    # 结果：报告正文（最大的 Markdown 文件）+ 文件列表；没有写出报告时返回各组的发现
+    files = sorted(p for p in workdir.iterdir() if p.is_file())
+    reports = sorted((p for p in files if p.suffix.lower() == ".md" and "outline" not in p.stem.lower()),
+                     key=lambda p: p.stat().st_size, reverse=True)
+    file_list = "\n".join(f"- {p}" for p in files) or "(none)"
+    if reports:
+        body = f"Final report ({reports[0].name}):\n\n" + _truncate(reports[0].read_text(encoding="utf-8"), 8000)
+    else:
+        body = "No report file was written. Team findings:\n\n" + _truncate("\n\n".join(m.content for m in messages[1:]), 8000)
+    return f"Research team finished. Output folder: {workdir}\nFiles:\n{file_list}\n\n{body}"
+
+
+class Supervisor:
+    """兼容旧接口：Supervisor(llm).handle_query(query)。"""
+
+    def __init__(self, llm=None):
         self.llm = llm
 
-    def create_agents(self, query):
-        repl = PythonREPL()
-        _TEMP_DIRECTORY = TemporaryDirectory()
-        WORKING_DIRECTORY = Path(_TEMP_DIRECTORY.name)
-        # 1. Create Tools: Each team will be composed of one or more agents each with one or more tools. Below, define all the tools to be used by your different teams. We'll start with the research team.
-        # 1.1 Research team tools: The research team can use a search engine and url scraper to find information on the web. Feel free to add additional functionality below to boost the team performance!
-        # tavily_tool = TavilySearchResults(max_results=5)
-        # @tool
-        # def scrape_webpages(urls: List[str]) -> str:
-        #     """Use requests and bs4 to scrape the provided web pages for detailed information."""
-        #     loader = WebBaseLoader(urls)
-        #     docs = loader.load()
-        #     return "\n\n".join(
-        #         [
-        #             f'<Document name="{doc.metadata.get("title", "")}">\n{doc.page_content}\n</Document>'
-        #             for doc in docs
-        #         ]
-        #     )
-
-        @tool
-        def scrape_webpages_more_specific_data(query: str) -> str:
-            """Get data from web crawlers."""
-            scraper = Scraper()
-            print(query)
-            return scraper(query)
-
-        # 1.2 Document writing team tools: Next up, we will give some tools for the doc writing team to use. We define some bare-bones file-access tools below. Note that this gives the agents access to your file-system, which can be unsafe. We also haven't optimized the tool descriptions for performance.
-        @tool
-        def create_outline(
-            points: Annotated[List[str], "List of main points or sections."],
-            file_name: Annotated[str, "File path to save the outline."],
-        ) -> Annotated[str, "Path of the saved outline file."]:
-            """Create and save an outline."""
-            with (WORKING_DIRECTORY / file_name).open("w") as file:
-                for i, point in enumerate(points):
-                    file.write(f"{i + 1}. {point}\n")
-            return f"Outline saved to {file_name}"
-
-        @tool
-        def read_document(
-            file_name: Annotated[str, "File path to save the document."],
-            start: Annotated[Optional[int],
-                             "The start line. Default is 0"] = None,
-            end: Annotated[Optional[int],
-                           "The end line. Default is None"] = None,
-        ) -> str:
-            """Read the specified document."""
-            with (WORKING_DIRECTORY / file_name).open("r") as file:
-                lines = file.readlines()
-            if start is not None:
-                start = 0
-            return "\n".join(lines[start:end])
-
-        @tool
-        def write_document(
-            content: Annotated[str, "Text content to be written into the document."],
-            file_name: Annotated[str, "File path to save the document."],
-        ) -> Annotated[str, "Path of the saved document file."]:
-            """Create and save a text document."""
-            with (WORKING_DIRECTORY / file_name).open("w") as file:
-                file.write(content)
-            return f"Document saved to {file_name}"
-
-        @tool
-        def edit_document(
-            file_name: Annotated[str, "Path of the document to be edited."],
-            inserts: Annotated[
-                Dict[int, str],
-                "Dictionary where key is the line number (1-indexed) and value is the text to be inserted at that line.",
-            ],
-        ) -> Annotated[str, "Path of the edited document file."]:
-            """Edit a document by inserting text at specific line numbers."""
-
-            with (WORKING_DIRECTORY / file_name).open("r") as file:
-                lines = file.readlines()
-
-            sorted_inserts = sorted(inserts.items())
-
-            for line_number, text in sorted_inserts:
-                if 1 <= line_number <= len(lines) + 1:
-                    lines.insert(line_number - 1, text + "\n")
-                else:
-                    return f"Error: Line number {line_number} is out of range."
-
-            with (WORKING_DIRECTORY / file_name).open("w") as file:
-                file.writelines(lines)
-
-            return f"Document edited and saved to {file_name}"
-
-        # 1.3 Chart generate tools
-        @tool
-        def python_repl(
-            code: Annotated[str,
-                            "The python code to execute to generate your chart."]
-        ):
-            """Use this to execute python code. If you want to see the output of a value,
-            you should print it out with `print(...)`. This is visible to the user."""
-            try:
-                result = repl.run(code)
-            except BaseException as e:
-                return f"Failed to execute. Error: {repr(e)}"
-            return f"Succesfully executed:\n```python\n{code}\n```\nStdout: {result}"
-
-        # 1.5 other tools waitting...
-        # @tool
-        # def sentiment_analysis():
-        #     """Perform detailed sentiment analysis of text."""
-        #     pass
-
-        # @tool
-        # def file_analysis():
-        #     """Analyze files uploaded by users."""
-        #     pass
-
-        # @tool
-        # def query_parser():
-        #     """Extract parameters in the query about financial requirements,
-        #     which may include the following: company_en, company_cn, listing_exchange, content_dict,
-        #     ticker, cryptocurrency, start_date, end_date, specific_date,
-        #     year, frequency, timeframe, quarter, country, keyword_cn, keyword_en."""
-        #     from query_parse.parser import Parser
-        #     Parser(self.llm)
-
-        # 2. Helper Utilities
-        # We are going to create a few utility functions to make it more concise when we want to:
-            # 1. Create a worker agent.
-            # 2. Create a supervisor for the sub-graph.
-        # These will simplify the graph compositional code at the end for us so it's easier to see what's going on.
-        def create_agent(
-            llm: ChatOpenAI,
-            tools: list,
-            system_prompt: str,
-        ) -> str:
-            """Create a function-calling agent and add it to the graph."""
-            system_prompt += "\nWork autonomously according to your specialty, using the tools available to you."
-            " Do not ask for clarification."
-            " Your other team members (and other teams) will collaborate with you with their own specialties."
-            " You are chosen for a reason! You are one of the following team members: {team_members}."
-            prompt = ChatPromptTemplate.from_messages(
-                [
-                    (
-                        "system",
-                        system_prompt,
-                    ),
-                    MessagesPlaceholder(variable_name="messages"),
-                    MessagesPlaceholder(variable_name="agent_scratchpad"),
-                ]
-            )
-            agent = create_openai_functions_agent(self.llm, tools, prompt)
-            executor = AgentExecutor(agent=agent, tools=tools)
-            return executor
-
-        def agent_node(state, agent, name):
-            result = agent.invoke(state)
-            return {"messages": [HumanMessage(content=result["output"], name=name)]}
-
-        def create_team_supervisor(
-            llm: ChatOpenAI, system_prompt, members
-        ) -> str:
-            """An LLM-based router."""
-            options = ["FINISH"] + members
-            function_def = {
-                "name": "route",
-                "description": "Select the next role.",
-                "parameters": {
-                    "title": "routeSchema",
-                    "type": "object",
-                    "properties": {
-                        "next": {
-                            "title": "Next",
-                            "anyOf": [
-                                {"enum": options},
-                            ],
-                        },
-                    },
-                    "required": ["next"],
-                },
-            }
-            prompt = ChatPromptTemplate.from_messages(
-                [
-                    ("system", system_prompt),
-                    MessagesPlaceholder(variable_name="messages"),
-                    (
-                        "system",
-                        "Given the conversation above, who should act next?"
-                        " Or should we FINISH? Select one of: {options}."
-                        " Note that if the loop calls the same node multiple times without"
-                        " obtaining the desired result, it must be FINISH.",
-                    ),
-                ]
-            ).partial(options=str(options), team_members=", ".join(members))
-            return (
-                prompt
-                | self.llm.bind_functions(functions=[function_def], function_call="route")
-                | JsonOutputFunctionsParser()
-            )
-
-        # 3. Define Agent Teams: Now we can get to define our hierachical teams. "Choose your player!"
-
-        # 3.1 Research team: The research team will have a search agent and a web scraping
-        # "research_agent" as the two worker nodes. Let's create those, as well as the team supervisor.
-        # Research team graph state
-        class ResearchTeamState(TypedDict):
-            # A message is added after each team member finishes
-            messages: Annotated[List[BaseMessage], operator.add]
-            # The team members are tracked so they are aware of
-            # the others' skill-sets
-            team_members: List[str]
-            # Used to route work. The supervisor calls a function
-            # that will update this every time it makes a decision
-            next: str
-
-        # Now that we've created the necessary components, defining their interactions is easy. Add the nodes to the team graph, and define the edges, which determine the transition criteria.
-        # search_agent = create_agent(self.llm, [tavily_tool], "You are a research assistant who can search for up-to-date info using the tavily search engine.")
-        # search_node = functools.partial(agent_node, agent=search_agent, name="Search")
-
-        # research_agent = create_agent(self.llm, [scrape_webpages], "You are a research assistant who can scrape specified urls for more detailed information using the scrape_webpages function.")
-        # research_node = functools.partial(agent_node, agent=research_agent, name="Web Scraper")
-
-        scraper_agent = create_agent(self.llm, [scrape_webpages_more_specific_data],
-                                     "You are a research assistant who can scrape webpages for more detailed information using the scrape_webpages_more_specific_data function.")
-        scraper_node = functools.partial(
-            agent_node, agent=scraper_agent, name="Web Scraper")
-
-        supervisor_agent = create_team_supervisor(
-            self.llm,
-            "You are a supervisor tasked with managing a conversation between the"
-            # " following workers:  Search, Web Scraper. Given the following user request,"
-            " following workers:  Web Scraper. Given the following user request,"
-            " respond with the worker to act next. Each worker will perform a"
-            " task and respond with their results and status. When finished,"
-            " respond with FINISH.",
-            # ["Search", "Web Scraper"],
-            ["Web Scraper"],
-        )
-
-        research_graph = StateGraph(ResearchTeamState)
-        # research_graph.add_node("Search", search_node)
-        # research_graph.add_node("Web Scraper", research_node)
-        research_graph.add_node("Web Scraper", scraper_node)
-        research_graph.add_node("supervisor", supervisor_agent)
-
-        # research_graph.add_edge("Search", "supervisor")
-        # research_graph.add_edge("Web Scraper", "supervisor")
-        research_graph.add_edge("Web Scraper", "supervisor")
-        research_graph.add_conditional_edges(
-            "supervisor",
-            lambda x: x["next"],
-            {
-                # "Search": "Search",
-                # "Web Scraper": "Web Scraper",
-                "Web Scraper": "Web Scraper",
-                "FINISH": END
-            }
-        )
-
-        research_graph.set_entry_point("supervisor")
-        chain = research_graph.compile()
-
-        # The following functions interoperate between the top level graph state
-        # and the state of the research sub-graph
-        # this makes it so that the states of each graph don't get intermixed
-        def research_graph_enter_chain(message: str):
-            results = {
-                "messages": [HumanMessage(content=message)],
-            }
-            return results
-
-        research_chain = (
-            research_graph_enter_chain
-            | chain
-        )
-
-        # 3.2 Chart Generate Team
-        # Chart generate team graph state
-        class ChartGenerateTeamState(TypedDict):
-            # A message is added after each team member finishes
-            messages: Annotated[List[BaseMessage], operator.add]
-            # The team members are tracked so they are aware of
-            # the others' skill-sets
-            team_members: List[str]
-            # Used to route work. The supervisor calls a function
-            # that will update this every time it makes a decision
-            next: str
-
-        code_agent = create_agent(self.llm, [
-                                  python_repl], "You may generate safe python code to analyze data and generate charts using matplotlib.")
-        code_node = functools.partial(
-            agent_node, agent=code_agent, name="Coder")
-
-        supervisor_agent = create_team_supervisor(
-            self.llm,
-            "You are a supervisor tasked with managing a conversation the"
-            " following workers: Coder. Given the following user request,"
-            " respond with the worker to act next. Each worker will perform a"
-            " task and respond with their results and status. When finished,"
-            " respond with FINISH.",
-            ["Coder"],
-        )
-
-        coder_graph = StateGraph(ChartGenerateTeamState)
-        coder_graph.add_node("Coder", code_node)
-        coder_graph.add_node("supervisor", supervisor_agent)
-
-        # Define the control flow
-        coder_graph.add_edge("Coder", "supervisor")
-        coder_graph.add_conditional_edges(
-            "supervisor",
-            lambda x: x["next"],
-            {
-                "Coder": "Coder",
-                "FINISH": END
-            }
-        )
-
-        coder_graph.set_entry_point("supervisor")
-        chain = coder_graph.compile()
-
-        # The following functions interoperate between the top level graph state
-        # and the state of the research sub-graph
-        # this makes it so that the states of each graph don't get intermixed
-        def coder_graph_enter_chain(message: str):
-            results = {
-                "messages": [HumanMessage(content=message)],
-            }
-            return results
-
-        chart_generate_chain = (
-            coder_graph_enter_chain
-            | chain
-        )
-
-        # 3.3 Document Writing Team
-        # Create the document writing team below using a similar approach. This time, we will give each agent access to different file-writing tools.
-        # Note that we are giving file-system access to our agent here, which is not safe in all cases.
-        # Document writing team graph state
-        class DocWritingState(TypedDict):
-            # This tracks the team's conversation internally
-            messages: Annotated[List[BaseMessage], operator.add]
-            # This provides each worker with context on the others' skill sets
-            team_members: str
-            # This is how the supervisor tells langgraph who to work next
-            next: str
-            # This tracks the shared directory state
-            current_files: str
-
-        # This will be run before each worker agent begins work
-        # It makes it so they are more aware of the current state
-        # of the working directory.
-        def prelude(state):
-            written_files = []
-            if not WORKING_DIRECTORY.exists():
-                WORKING_DIRECTORY.mkdir()
-            try:
-                written_files = [
-                    f.relative_to(WORKING_DIRECTORY) for f in WORKING_DIRECTORY.rglob("*")
-                ]
-            except:
-                pass
-            if not written_files:
-                return {**state, "current_files": "No files written."}
-            return {
-                **state,
-                "current_files": "\nBelow are files your team has written to the directory:\n"
-                + "\n".join([f" - {f}" for f in written_files]),
-            }
-
-        doc_writer_agent = create_agent(
-            self.llm,
-            [write_document, edit_document, read_document],
-            "You are an expert writing a research document.\n"
-            # The {current_files} value is populated automatically by the graph state
-            "Below are files currently in your directory:\n{current_files}",
-        )
-        # Injects current directory working state before each call
-        context_aware_doc_writer_agent = prelude | doc_writer_agent
-        doc_writing_node = functools.partial(
-            agent_node, agent=context_aware_doc_writer_agent, name="Doc Writer")
-
-        note_taking_agent = create_agent(
-            self.llm,
-            [create_outline, read_document],
-            "You are an expert senior researcher tasked with writing a paper outline and"
-            " taking notes to craft a perfect paper.{current_files}",
-        )
-        context_aware_note_taking_agent = prelude | note_taking_agent
-        note_taking_node = functools.partial(
-            agent_node, agent=context_aware_note_taking_agent, name="Note Taker")
-
-        chart_generating_agent = create_agent(
-            self.llm,
-            [read_document, python_repl],
-            "You are a data viz expert tasked with generating charts for a research project."
-            "{current_files}",
-        )
-        context_aware_chart_generating_agent = prelude | chart_generating_agent
-        chart_generating_node = functools.partial(
-            agent_node, agent=context_aware_chart_generating_agent, name="Chart Generator")
-
-        doc_writing_supervisor = create_team_supervisor(
-            self.llm,
-            "You are a supervisor tasked with managing a conversation between the"
-            " following workers:  {team_members}. Given the following user request,"
-            " respond with the worker to act next. Each worker will perform a"
-            " task and respond with their results and status. When finished,"
-            " respond with FINISH.",
-            ["Doc Writer", "Note Taker", "Chart Generator"]
-        )
-
-        # With the objects themselves created, we can form the graph.
-
-        # Create the graph here:
-        # Note that we have unrolled the loop for the sake of this doc
-        authoring_graph = StateGraph(DocWritingState)
-        authoring_graph.add_node("Doc Writer", doc_writing_node)
-        authoring_graph.add_node("Note Taker", note_taking_node)
-        authoring_graph.add_node("Chart Generator", chart_generating_node)
-        authoring_graph.add_node("supervisor", doc_writing_supervisor)
-
-        # Add the edges that always occur
-        authoring_graph.add_edge("Doc Writer", "supervisor")
-        authoring_graph.add_edge("Note Taker", "supervisor")
-        authoring_graph.add_edge("Chart Generator", "supervisor")
-
-        # Add the edges where routing applies
-        authoring_graph.add_conditional_edges(
-            "supervisor",
-            lambda x: x["next"],
-            {
-                "Doc Writer": "Doc Writer",
-                "Note Taker": "Note Taker",
-                "Chart Generator": "Chart Generator",
-                "FINISH": END
-            }
-        )
-
-        authoring_graph.set_entry_point("supervisor")
-        chain = research_graph.compile()
-
-        # The following functions interoperate between the top level graph state
-        # and the state of the research sub-graph
-        # this makes it so that the states of each graph don't get intermixed
-        def authoring_graph_enter_chain(message: str, members: List[str]):
-            results = {
-                "messages": [HumanMessage(content=message)],
-                "team_members": ", ".join(members)
-            }
-            return results
-
-        # We re-use the enter/exit functions to wrap the graph
-        authoring_chain = (
-            functools.partial(authoring_graph_enter_chain,
-                              members=authoring_graph.nodes)
-            | authoring_graph.compile()
-        )
-
-        # 4 Add Layers
-        # In this design, we are enforcing a top-down planning policy. We've created three graphs already, but we have to decide how to route work between the three.
-        # We'll create a _forth_ graph to orchestrate the previous three, and add some connectors to define how this top-level state is shared between the different graphs.
-        supervisor_node = create_team_supervisor(
-            self.llm,
-            "You are a supervisor tasked with managing a conversation between the"
-            " following teams: {team_members}. Given the following user request,"
-            " respond with the worker to act next. Each worker will perform a"
-            " task and respond with their results and status. When finished,"
-            " respond with FINISH.",
-            ["Research team", "Paper writing team", "Chart generate team"],
-        )
-
-        # Top-level graph state
-        class State(TypedDict):
-            messages: Annotated[List[BaseMessage], operator.add]
-            next: str
-
-        def get_last_message(state: State) -> str:
-            return state["messages"][-1].content
-
-        def join_graph(response: dict):
-            return {"messages": [response["messages"][-1]]}
-
-        # Define the graph.
-        super_graph = StateGraph(State)
-        # First add the nodes, which will do the work
-        super_graph.add_node(
-            "Research team", get_last_message | research_chain | join_graph)
-        super_graph.add_node("Paper writing team",
-                             get_last_message | authoring_chain | join_graph)
-        super_graph.add_node(
-            "Chart generate team", get_last_message | chart_generate_chain | join_graph)
-        super_graph.add_node("supervisor", supervisor_node)
-
-        # Define the graph connections, which controls how the logic
-        # propagates through the program
-        super_graph.add_edge("Research team", "supervisor")
-        super_graph.add_edge("Paper writing team", "supervisor")
-        super_graph.add_edge("Chart generate team", "supervisor")
-        super_graph.add_conditional_edges(
-            "supervisor",
-            lambda x: x["next"],
-            {
-                "Paper writing team": "Paper writing team",
-                "Research team": "Research team",
-                "Chart generate team": "Chart generate team",
-                "FINISH": END
-            }
-        )
-        super_graph.set_entry_point("supervisor")
-        super_graph = super_graph.compile()
-
-        for s in super_graph.stream(
-            {
-                "messages": [
-                    HumanMessage(content=query)
-                ],
-            },
-            {"recursion_limit": 150},
-        ):
-            if "__end__" not in s:
-                print(s)
-                print("---")
-
-    def handle_query(self, query):
-        return self.create_agents(query)
+    def handle_query(self, query: str) -> str:
+        return run(query, llm=self.llm)
 
 
 if __name__ == "__main__":
-    import os
-    from langchain_openai import ChatOpenAI
-    OPENAI_API_KEY = os.environ.get('OpenAI_KEY')
-    llm = ChatOpenAI(temperature=1, model="gpt-3.5-turbo-16k",
-                     api_key=OPENAI_API_KEY)
-    s = Supervisor(llm)
-    s.handle_query("search the headlines of tencent and make a summary.")
+    print(run("搜索腾讯最近的新闻并写一份简短的总结报告。"))
